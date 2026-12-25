@@ -95,6 +95,7 @@ Where it shows up:
 - `/what-i-paid` — contribute an achieved price. Login required, one report
   per person per tenancy.
 - A badge on each listing card, and a full panel on the property page.
+- `/rent-report/[id]` — a printable Fair Rent Report (see below).
 
 **Confidence degrades visibly rather than quietly.** Comparables are matched
 exactly first (area + type + bedrooms) and the match is widened only as far
@@ -102,6 +103,39 @@ as needed, each widening costing a confidence step and being named in the
 UI. `PriceBadge` renders nothing below moderate confidence — a badge reads
 as a verdict however it is captioned, and attaching certainty to two data
 points is the very thing this feature exists to oppose.
+
+### The Fair Rent Report
+
+`/rent-report/[id]` renders a price check as a document a tenant can print,
+save as a PDF, or send as a link — to a landlord, or in support of a
+challenge to a rent increase. It sets out the quote and its fee breakdown,
+what tenants reported paying, the finding, **how the comparison was made**,
+and what the document is not. Showing its own workings and its own limits is
+what makes it hard to wave away.
+
+Three things about it are deliberate:
+
+- **It never recomputes.** It renders only from the `PriceCheck` row written
+  when the check ran. Evidence arrives continuously and moves the benchmark,
+  and a document whose numbers change after it has been handed over is worth
+  less than no document. This is why `PriceCheck` stores a complete copy of
+  the inputs and the result rather than keys to recompute from, and why the
+  date of issue is on its face. `npm run test:valuation` asserts the snapshot
+  is complete.
+- **No report is issued without a benchmark.** Where there was no evidence to
+  compare against, the page explains that and points to `/what-i-paid`
+  instead of producing an official-looking page of blanks.
+- **The URL is the capability.** The id is an unguessable cuid and the page
+  is `noindex`; anyone holding the link can read it, because the tenant has
+  to be able to show it to the landlord it concerns. It contains no
+  identifying detail about the person who ran the check or about any tenant
+  behind the evidence — only aggregates, and the free-text reference the user
+  chose to type. The form warns them it will be visible to whoever they send
+  it to.
+
+Print styling lives in `src/app/globals.css` under `@media print`: site
+chrome is dropped, A4 margins are set, and backgrounds are forced to print so
+the finding does not come out white-on-white.
 
 ### Keeping the dataset honest
 

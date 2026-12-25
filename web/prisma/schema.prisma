@@ -269,10 +269,19 @@ model RentEvidence {
   @@index([submittedById])
 }
 
-// An audit log of every benchmark served. Two reasons to keep it: it is the
-// evidence trail behind a Fair Rent Report a tenant may take to a landlord
-// or to court, and it records which area/type combinations people ask about
-// that we have no data for — a collection backlog ranked by real demand.
+// A benchmark as it was served at one moment, and the document behind it.
+//
+// Three jobs. It is the collection backlog — rows with no benchmark name the
+// areas people ask about and we have no data for, ranked by real demand. It
+// is the audit trail. And it is the stored form of a Fair Rent Report
+// (/rent-report/[id]).
+//
+// That last job is why this table holds a complete copy of the inputs and
+// the result rather than keys to recompute from. A tenant may print this
+// report, hand it to a landlord, and have it read weeks later, by which time
+// new evidence will have moved the benchmark. A document that silently
+// changes after it is issued is worse than no document, so a report renders
+// only from the snapshot below and never recomputes.
 model PriceCheck {
   id String @id @default(cuid())
 
@@ -284,8 +293,22 @@ model PriceCheck {
   purpose      String
   bedrooms     Int?
 
-  // What was being asked, and what we said about it.
+  // An optional note the person checking added to identify the property on
+  // the printed report ("Flat 3, 12 Admiralty Close"). Free text supplied by
+  // the user, shown on a page reachable by anyone holding the link, so the
+  // UI warns against putting anything private here.
+  reference String @default("")
+
+  // What was being asked, including the fee breakdown, so the report can
+  // show the arithmetic rather than only its result.
   askingPrice     Int
+  priceFrequency  String @default("YEARLY")
+  agencyFee       Int    @default(0)
+  agreementFee    Int    @default(0)
+  legalFee        Int    @default(0)
+  cautionFee      Int    @default(0)
+  serviceCharge   Int    @default(0)
+  otherFees       Int    @default(0)
   effectiveAsking Int
   benchmarkMedian Int?
   benchmarkLow    Int?
@@ -296,6 +319,14 @@ model PriceCheck {
   // FAIR | SLIGHTLY_ABOVE | ABOVE_MARKET | HEAVILY_INFLATED | BELOW_MARKET | UNKNOWN
   verdict    String
   gapPercent Int?
+
+  // How the comparable set was arrived at, so the report can state its own
+  // basis instead of asking the reader to trust it.
+  // EXACT | AREA_TYPE | AREA | CITY_TYPE
+  matchStage      String @default("")
+  matchLabel      String @default("")
+  documentedShare Int    @default(0)
+  newestYear      Int?
 
   requestedById String?
   createdAt     DateTime @default(now())

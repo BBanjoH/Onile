@@ -44,8 +44,12 @@ mobile/   Expo React Native app — a wrapper that builds into a real,
   compares on true first-year cost (rent **plus** agency, agreement and legal
   fees, where the real markup hides), and says "not enough data" rather than
   inventing a number. Public at `/price-check` for any Lagos property, listed
-  here or not. Full write-up, including how the dataset is defended against
-  landlords inflating it, in `web/README.md`.
+  here or not. Any check with a benchmark behind it can be opened as a
+  printable **Fair Rent Report** — a document setting out the quote, what
+  tenants actually paid, the finding and the method, which a tenant can take
+  to a landlord or use in support of a challenge to a rent increase. Full
+  write-up, including how the dataset is defended against landlords inflating
+  it, in `web/README.md`.
 - Ships as an installable PWA (add-to-home-screen on any phone) in addition
   to being a normal website.
 
@@ -93,8 +97,9 @@ app deployed somewhere reachable over HTTPS first.
   which currently take a pasted URL).
 - An admin screen for the achieved-price evidence queue — the API route
   (`PATCH /api/admin/rent-evidence/:id`) exists, the UI does not.
-- A printable Fair Rent Report a tenant can take to a landlord, or to court
-  under the Lagos tenancy reform's provision for challenging rent increases.
+- Server-side PDF generation for the Fair Rent Report, so it can be attached
+  to an email or WhatsApp message without the reader needing the link (today
+  it prints from the browser).
 - In-app messaging as an alternative to WhatsApp for tenants without it.
 - Map view and saved searches/alerts.
 - An admin signup/promotion flow — the only way to create an `ADMIN`

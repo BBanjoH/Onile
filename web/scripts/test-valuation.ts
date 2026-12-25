@@ -169,6 +169,43 @@ check("monthly normalizes to yearly", normalizeToAnnual(250_000, "MONTHLY"), 3_0
   expect("inflated monthly quote flagged", ["ABOVE_MARKET", "HEAVILY_INFLATED"].includes(monthly.verdict));
 
   
+  // ── Report snapshot ───────────────────────────────────────────────────
+  //
+  // A Fair Rent Report renders only from the PriceCheck row written when the
+  // check ran, so that a printed document never changes under the person
+  // holding it. That guarantee is only as good as the snapshot: a field the
+  // report shows but the row does not store would silently have to be
+  // recomputed, or come out blank. This asserts the row is complete.
+  console.log("\n── report snapshot");
+  const snapshot = await prisma.priceCheck.findFirst({
+    where: { benchmarkMedian: { not: null } },
+    orderBy: { createdAt: "desc" },
+  });
+  if (!snapshot) {
+    expect("a benchmarked price check exists to inspect", false);
+  } else {
+    const requiredForReport: (keyof typeof snapshot)[] = [
+      "area", "propertyType", "purpose", "askingPrice", "priceFrequency",
+      "effectiveAsking", "benchmarkMedian", "benchmarkLow", "benchmarkHigh",
+      "sampleSize", "confidence", "verdict", "gapPercent",
+      "matchStage", "matchLabel", "documentedShare", "createdAt",
+    ];
+    const missing = requiredForReport.filter(
+      (k) => snapshot[k] === null || snapshot[k] === undefined || snapshot[k] === "",
+    );
+    console.log(`   snapshot fields present: ${requiredForReport.length - missing.length}/${requiredForReport.length}`);
+    expect(`report snapshot is complete (missing: ${missing.join(", ") || "none"})`, missing.length === 0);
+    // The fee breakdown has to survive too, or section 1 cannot show its
+    // arithmetic — only that the fee columns exist and are numeric.
+    const feeCols = ["agencyFee", "agreementFee", "legalFee", "cautionFee", "serviceCharge", "otherFees"] as const;
+    expect("fee breakdown is stored numerically", feeCols.every((k) => typeof snapshot[k] === "number"));
+    expect("effective asking equals rent plus non-refundable fees", (() => {
+      const annual = snapshot.priceFrequency === "MONTHLY" ? snapshot.askingPrice * 12 : snapshot.askingPrice;
+      const nonRefundable = snapshot.agencyFee + snapshot.agreementFee + snapshot.legalFee + snapshot.serviceCharge + snapshot.otherFees;
+      return snapshot.effectiveAsking === annual + nonRefundable;
+    })());
+  }
+
   console.log(fails ? `\n${fails} CHECK(S) FAILED` : "\nAll valuation checks passed.");
   await prisma.$disconnect();
   process.exit(fails ? 1 : 0);

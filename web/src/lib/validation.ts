@@ -154,6 +154,10 @@ const feesSchema = z
 
 export const priceCheckSchema = z.object({
   propertyId: z.string().trim().min(1).optional(),
+  // Shown on the printable report to identify the property. Capped short
+  // because it is a label, not a description, and it appears on a page
+  // anyone holding the link can open.
+  reference: z.string().trim().max(120).default(""),
   area: z.string().trim().min(2).max(100),
   propertyType: z.enum(PROPERTY_TYPES),
   purpose: z.enum(PURPOSES).default("RENT"),

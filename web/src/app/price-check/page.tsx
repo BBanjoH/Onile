@@ -38,7 +38,9 @@ export default function PriceCheckPage() {
   const [priceFrequency, setPriceFrequency] = useState("YEARLY");
   const [fees, setFees] = useState(emptyFees);
   const [showFees, setShowFees] = useState(false);
+  const [reference, setReference] = useState("");
   const [result, setResult] = useState<Result | null>(null);
+  const [reportId, setReportId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -56,6 +58,7 @@ export default function PriceCheckPage() {
     setError("");
     setLoading(true);
     setResult(null);
+    setReportId(null);
     try {
       const res = await fetch("/api/price-check", {
         method: "POST",
@@ -64,6 +67,7 @@ export default function PriceCheckPage() {
           area,
           propertyType,
           purpose,
+          reference: reference.trim(),
           bedrooms: bedrooms === "" ? null : Number(bedrooms),
           price: toNumber(price),
           priceFrequency,
@@ -73,6 +77,7 @@ export default function PriceCheckPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Could not run the check");
       setResult(data.result);
+      setReportId(data.reportId ?? null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not run the check");
     } finally {
@@ -241,6 +246,23 @@ export default function PriceCheckPage() {
           )}
         </div>
 
+        <label className="block">
+          <span className="mb-1 block text-sm font-medium text-gray-700">
+            Which property is this? <span className="font-normal text-gray-500">(optional)</span>
+          </span>
+          <input
+            value={reference}
+            onChange={(e) => setReference(e.target.value)}
+            maxLength={120}
+            placeholder="e.g. Flat 3, 12 Admiralty Close"
+            className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
+          />
+          <span className="mt-1 block text-xs text-gray-500">
+            Only used to label your printable report, so you can tell one from another. Anyone you
+            send the report link to can read it, so leave out anything you would not want shared.
+          </span>
+        </label>
+
         {error && <p className="rounded border border-red-200 bg-red-50 p-2 text-sm text-red-700">{error}</p>}
 
         <button
@@ -255,6 +277,23 @@ export default function PriceCheckPage() {
       {result && (
         <section className="space-y-4">
           <PriceCheckResult result={result} />
+          {reportId && (
+            <div className="rounded-lg border border-gray-200 bg-white p-4">
+              <h3 className="font-semibold text-gray-900">Take this to the landlord</h3>
+              <p className="mt-1 text-sm text-gray-700">
+                A Fair Rent Report sets out the quote, what tenants actually paid, and how the
+                comparison was made — in a form you can print, save as a PDF, or send as a link. It
+                shows its own workings and its own limits, which is what makes it hard to wave away.
+              </p>
+              <Link
+                href={`/rent-report/${reportId}`}
+                className="mt-3 inline-block rounded-md bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700"
+              >
+                Open my Fair Rent Report
+              </Link>
+            </div>
+          )}
+
           <div className="rounded-lg border border-brand-100 bg-brand-50 p-4">
             <h3 className="font-semibold text-brand-700">Have you rented in Lagos before?</h3>
             <p className="mt-1 text-sm text-gray-700">
