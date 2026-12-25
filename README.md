@@ -95,8 +95,6 @@ app deployed somewhere reachable over HTTPS first.
   currently a dev-mode stub, see `web/README.md`.
 - Photo uploads instead of pasted image URLs (also needed for rent receipts,
   which currently take a pasted URL).
-- An admin screen for the achieved-price evidence queue — the API route
-  (`PATCH /api/admin/rent-evidence/:id`) exists, the UI does not.
 - Server-side PDF generation for the Fair Rent Report, so it can be attached
   to an email or WhatsApp message without the reader needing the link (today
   it prints from the browser).

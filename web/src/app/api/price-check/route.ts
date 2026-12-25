@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { priceCheckSchema } from "@/lib/validation";
-import { runPriceCheck } from "@/lib/valuation";
+import { priceCheckRecord, runPriceCheck } from "@/lib/valuation";
 
 /**
  * Public on purpose — no login required.
@@ -30,35 +30,11 @@ export async function POST(req: NextRequest) {
   // the audit trail, and the rows with no benchmark name the areas we most
   // need evidence for, ranked by real demand.
   const check = await prisma.priceCheck.create({
-    data: {
-      propertyId: propertyId ?? null,
+    data: priceCheckRecord(input, result, {
+      propertyId,
       reference,
-      area: input.area,
-      propertyType: input.propertyType,
-      purpose: input.purpose,
-      bedrooms: input.bedrooms ?? null,
-      askingPrice: input.price,
-      priceFrequency: input.priceFrequency,
-      agencyFee: input.fees.agencyFee,
-      agreementFee: input.fees.agreementFee,
-      legalFee: input.fees.legalFee,
-      cautionFee: input.fees.cautionFee,
-      serviceCharge: input.fees.serviceCharge,
-      otherFees: input.fees.otherFees,
-      effectiveAsking: result.asking.effectiveCost,
-      benchmarkMedian: result.benchmark?.median ?? null,
-      benchmarkLow: result.benchmark?.low ?? null,
-      benchmarkHigh: result.benchmark?.high ?? null,
-      sampleSize: result.benchmark?.sampleSize ?? 0,
-      confidence: result.benchmark?.confidence ?? "INDICATIVE",
-      verdict: result.verdict,
-      gapPercent: result.gapPercent,
-      matchStage: result.benchmark?.matchStage ?? "",
-      matchLabel: result.benchmark?.matchLabel ?? "",
-      documentedShare: result.benchmark?.documentedShare ?? 0,
-      newestYear: result.benchmark?.newestYear ?? null,
       requestedById: user?.id ?? null,
-    },
+    }),
   });
 
   // reportId is only meaningful where there is a benchmark; the report page

@@ -150,6 +150,37 @@ The benchmark is only as good as its resistance to landlords inflating it:
 | Stale data presented as current | Recency weighting, down to 8% beyond five years |
 | Poisoning attempt deleted and forgotten | Admin exclusion sets a flag; the row and its trail survive |
 
+### The evidence queue
+
+`/admin/evidence` is where receipts get reviewed and poisoning attempts get
+excluded. The design premise is that **a rent figure cannot be judged on its
+own**: a moderator shown "₦2.8m, 2-bed, Lekki" has no way to tell a receipt
+from a fabrication. So every row is scored against the median of its own
+cohort, computed *without that row* — otherwise an outlier would help justify
+its own deviation — and the queue leads with what needs a decision:
+
+1. **Receipts waiting on review.** Someone attached a document and is being
+   under-weighted until a human opens it. These people did the most to
+   evidence their figure, so they come first.
+2. **Outliers currently counting.** Far from comparable reports and affecting
+   live benchmarks.
+3. **Held back.** Recorded but not counted, chiefly landlords reporting on
+   their own listings.
+4. **Excluded.** The audit trail, reinstatable.
+
+Two rules keep the screen from doing harm. An outlier is only flagged when
+its cohort is **like-for-like** (an exact or area-and-type match): a
+two-bedroom flat in Ogba measured against every apartment in Lagos looks
+wildly out of line while being entirely ordinary for Ogba, and a moderator
+acting on that would delete good data to make the dataset look tidy. And
+exclusion **requires a reason**, since an unexplained exclusion is
+indistinguishable later from a mistake.
+
+`countsTowardBenchmark()` is a JavaScript mirror of the SQL filter the
+benchmark uses, because the queue must explain per row *why* something is or
+is not counting — a question SQL answers by omission. `npm run test:valuation`
+asserts the two select the same rows, so they cannot drift.
+
 ### This is not a valuation
 
 Under the Estate Surveyors and Valuers (Registration) Act only an
@@ -252,4 +283,4 @@ All routes are under `/api` and return JSON:
 - `PATCH /api/admin/reviews/:id/resolve` — resolve an agent report (admin only)
 - `POST /api/price-check` — benchmark an asking price against achieved prices (public, no auth)
 - `POST /api/rent-evidence` — submit what you actually paid (login required)
-- `PATCH /api/admin/rent-evidence/:id` — promote to documented, exclude, or reinstate (admin only)
+- `PATCH /api/admin/rent-evidence/:id` — promote to documented, exclude, or reinstate (admin only), driving `/admin/evidence`

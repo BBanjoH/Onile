@@ -213,6 +213,25 @@ type EvidenceRow = {
  * entirely would lose real data; admitting them freely would hand landlords
  * a dial on their own benchmark.
  */
+/**
+ * Whether one piece of evidence counts toward a published benchmark.
+ *
+ * This is a JavaScript mirror of the WHERE clause in `fetchComparables`
+ * below, needed because the admin review screen has to explain, per row,
+ * why something is or is not counting — a question SQL filtering answers by
+ * omission. The two must agree; `npm run test:valuation` asserts they select
+ * the same rows, so a change to one fails loudly rather than quietly
+ * misreporting the dataset to the person moderating it.
+ */
+export function countsTowardBenchmark(row: {
+  excludedAt: Date | null;
+  bySelfInterested: boolean;
+  proofTier: string;
+}): boolean {
+  if (row.excludedAt) return false;
+  return !row.bySelfInterested || row.proofTier === "DOCUMENTED";
+}
+
 async function fetchComparables(query: BenchmarkQuery): Promise<EvidenceRow[]> {
   const rows = await prisma.rentEvidence.findMany({
     where: {
@@ -354,7 +373,7 @@ export async function buildBenchmarksBatch(
 }
 
 /** The pure part: given candidate evidence, produce a benchmark. */
-function computeBenchmark(rows: EvidenceRow[], query: BenchmarkQuery): Benchmark | null {
+export function computeBenchmark(rows: EvidenceRow[], query: BenchmarkQuery): Benchmark | null {
   if (!rows.length) return null;
 
   for (const stage of MATCH_STAGES) {
@@ -574,4 +593,249 @@ export async function priceSignalsForListings(
   });
 
   return signals;
+}
+
+// ---------------------------------------------------------------------
+// Moderation
+// ---------------------------------------------------------------------
+
+/**
+ * A figure above a listing's own benchmark by more than this is worth a
+ * human look. Not proof of anything — Lagos has genuinely unusual
+ * tenancies — but it is where a deliberate attempt to drag a benchmark
+ * upward would show up.
+ */
+const OUTLIER_THRESHOLD_PERCENT = 40;
+
+export type EvidenceReviewItem = {
+  id: string;
+  area: string;
+  propertyType: string;
+  bedrooms: number | null;
+  annualRent: number;
+  effectiveCost: number;
+  feesTotal: number;
+  startedYear: number;
+  startedMonth: number;
+  proofTier: string;
+  proofUrl: string;
+  bySelfInterested: boolean;
+  excludedAt: Date | null;
+  excludedReason: string;
+  createdAt: Date;
+  submittedByName: string;
+  submittedByEmail: string;
+  propertyTitle: string | null;
+  /** Median of this row's own cohort, computed without this row. */
+  cohortMedian: number | null;
+  cohortSize: number;
+  /** How that cohort was assembled, in words. */
+  cohortBasis: string;
+  /**
+   * Whether the cohort is close enough for a deviation to mean anything. A
+   * two-bedroom flat in Ogba measured against every apartment in Lagos will
+   * look wildly out of line while being entirely ordinary for Ogba, so a
+   * loose cohort must never drive a moderation decision.
+   */
+  cohortIsLikeForLike: boolean;
+  /** How far above or below that median this figure sits. */
+  deviationPercent: number | null;
+  counting: boolean;
+  /** Plain-language reason, shown to the moderator. */
+  countingReason: string;
+};
+
+export type EvidenceReview = {
+  awaitingReceiptReview: EvidenceReviewItem[];
+  outliers: EvidenceReviewItem[];
+  notCounting: EvidenceReviewItem[];
+  excluded: EvidenceReviewItem[];
+  totals: { all: number; counting: number; documented: number };
+};
+
+function countingReasonFor(row: {
+  excludedAt: Date | null;
+  excludedReason: string;
+  bySelfInterested: boolean;
+  proofTier: string;
+}): string {
+  if (row.excludedAt) {
+    return row.excludedReason
+      ? `Excluded by a moderator — ${row.excludedReason}`
+      : "Excluded by a moderator";
+  }
+  if (row.bySelfInterested && row.proofTier !== "DOCUMENTED") {
+    return "Reported by the landlord of this listing and not backed by a document, so it is kept out of the median";
+  }
+  return "Counting toward the benchmark for its area";
+}
+
+/**
+ * Everything the evidence queue needs, in one pass.
+ *
+ * The point of this screen is that a rent figure cannot be judged alone: a
+ * moderator shown "₦2.8m, 2-bed, Lekki" has no way to tell a receipt from a
+ * fabrication. So each row is scored against the median of its own cohort —
+ * computed *without that row*, since otherwise an outlier would help justify
+ * itself — and the queue leads with what actually needs a decision.
+ */
+export async function buildEvidenceReview(): Promise<EvidenceReview> {
+  const rows = await prisma.rentEvidence.findMany({
+    include: { submittedBy: { select: { name: true, email: true } }, property: { select: { title: true } } },
+    orderBy: { createdAt: "desc" },
+    take: 500,
+  });
+
+  const items: EvidenceReviewItem[] = rows.map((row) => {
+    const counting = countsTowardBenchmark(row);
+    const costs = effectiveFirstYearCost(row.annualRent, {
+      agencyFee: row.agencyFee,
+      agreementFee: row.agreementFee,
+      legalFee: row.legalFee,
+      serviceCharge: row.serviceCharge,
+      otherFees: row.otherFees,
+    });
+
+    // The cohort this figure claims to belong to, minus itself. Only rows
+    // that currently count are used, so an excluded figure cannot prop up
+    // the baseline another is being judged against.
+    const cohort = rows.filter(
+      (other) => other.id !== row.id && countsTowardBenchmark(other) && other.purpose === row.purpose,
+    ) as unknown as EvidenceRow[];
+    const benchmark = computeBenchmark(cohort, {
+      area: row.area,
+      propertyType: row.propertyType,
+      purpose: row.purpose,
+      bedrooms: row.bedrooms,
+    });
+
+    return {
+      id: row.id,
+      area: row.area,
+      propertyType: row.propertyType,
+      bedrooms: row.bedrooms,
+      annualRent: row.annualRent,
+      effectiveCost: costs.effectiveCost,
+      feesTotal: costs.feesTotal,
+      startedYear: row.startedYear,
+      startedMonth: row.startedMonth,
+      proofTier: row.proofTier,
+      proofUrl: row.proofUrl,
+      bySelfInterested: row.bySelfInterested,
+      excludedAt: row.excludedAt,
+      excludedReason: row.excludedReason,
+      createdAt: row.createdAt,
+      submittedByName: row.submittedBy.name,
+      submittedByEmail: row.submittedBy.email,
+      propertyTitle: row.property?.title ?? null,
+      cohortMedian: benchmark?.median ?? null,
+      cohortSize: benchmark?.sampleSize ?? 0,
+      cohortBasis: benchmark?.matchLabel ?? "",
+      cohortIsLikeForLike:
+        benchmark?.matchStage === "EXACT" || benchmark?.matchStage === "AREA_TYPE",
+      deviationPercent: benchmark
+        ? Math.round(((costs.effectiveCost - benchmark.median) / benchmark.median) * 100)
+        : null,
+      counting,
+      countingReason: countingReasonFor(row),
+    };
+  });
+
+  // Ordering is the product here. A receipt nobody has looked at is being
+  // under-weighted through no fault of the person who supplied it, so it
+  // leads; an outlier that is currently counting is the one that can still
+  // do damage, so it comes next, worst first.
+  const awaitingReceiptReview = items
+    .filter((i) => i.proofUrl && i.proofTier !== "DOCUMENTED" && !i.excludedAt)
+    .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+
+  const awaitingIds = new Set(awaitingReceiptReview.map((i) => i.id));
+  const outliers = items
+    .filter(
+      (i) =>
+        i.counting &&
+        !awaitingIds.has(i.id) &&
+        i.deviationPercent !== null &&
+        // Only a like-for-like cohort may send something to this queue.
+        // Flagging a row because it differs from a cohort it was never
+        // comparable to would have moderators deleting good data to make the
+        // dataset look tidy — the precise failure this screen exists to
+        // prevent.
+        i.cohortIsLikeForLike &&
+        Math.abs(i.deviationPercent) >= OUTLIER_THRESHOLD_PERCENT,
+    )
+    .sort((a, b) => Math.abs(b.deviationPercent ?? 0) - Math.abs(a.deviationPercent ?? 0));
+
+  const outlierIds = new Set(outliers.map((i) => i.id));
+  const notCounting = items.filter(
+    (i) => !i.counting && !i.excludedAt && !awaitingIds.has(i.id) && !outlierIds.has(i.id),
+  );
+  const excluded = items.filter((i) => i.excludedAt);
+
+  return {
+    awaitingReceiptReview,
+    outliers,
+    notCounting,
+    excluded,
+    totals: {
+      all: items.length,
+      counting: items.filter((i) => i.counting).length,
+      documented: items.filter((i) => i.proofTier === "DOCUMENTED").length,
+    },
+  };
+}
+
+export { OUTLIER_THRESHOLD_PERCENT };
+
+/**
+ * The stored form of a price check: everything a Fair Rent Report needs to
+ * re-render itself without recomputing.
+ *
+ * It lives here rather than inline in the API route so that the mapping the
+ * application uses is the same one the tests exercise. A field added to the
+ * report but forgotten here would otherwise only show up as a blank on a
+ * printed document, which is the one place nobody can fix it.
+ */
+export function priceCheckRecord(
+  input: {
+    area: string;
+    propertyType: string;
+    purpose: string;
+    bedrooms?: number | null;
+    price: number;
+    priceFrequency: string;
+    fees: Required<Fees>;
+  },
+  result: PriceCheckResult,
+  meta: { propertyId?: string | null; reference?: string; requestedById?: string | null } = {},
+) {
+  return {
+    propertyId: meta.propertyId ?? null,
+    reference: meta.reference ?? "",
+    area: input.area,
+    propertyType: input.propertyType,
+    purpose: input.purpose,
+    bedrooms: input.bedrooms ?? null,
+    askingPrice: input.price,
+    priceFrequency: input.priceFrequency,
+    agencyFee: input.fees.agencyFee,
+    agreementFee: input.fees.agreementFee,
+    legalFee: input.fees.legalFee,
+    cautionFee: input.fees.cautionFee,
+    serviceCharge: input.fees.serviceCharge,
+    otherFees: input.fees.otherFees,
+    effectiveAsking: result.asking.effectiveCost,
+    benchmarkMedian: result.benchmark?.median ?? null,
+    benchmarkLow: result.benchmark?.low ?? null,
+    benchmarkHigh: result.benchmark?.high ?? null,
+    sampleSize: result.benchmark?.sampleSize ?? 0,
+    confidence: result.benchmark?.confidence ?? "INDICATIVE",
+    verdict: result.verdict,
+    gapPercent: result.gapPercent,
+    matchStage: result.benchmark?.matchStage ?? "",
+    matchLabel: result.benchmark?.matchLabel ?? "",
+    documentedShare: result.benchmark?.documentedShare ?? 0,
+    newestYear: result.benchmark?.newestYear ?? null,
+    requestedById: meta.requestedById ?? null,
+  };
 }

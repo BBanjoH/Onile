@@ -12,6 +12,9 @@
  * may be invented where there is no evidence.
  */
 import {
+  countsTowardBenchmark,
+  buildEvidenceReview,
+  priceCheckRecord,
   effectiveFirstYearCost,
   weightedPercentile,
   verdictForGap,
@@ -177,12 +180,31 @@ check("monthly normalizes to yearly", normalizeToAnnual(250_000, "MONTHLY"), 3_0
   // report shows but the row does not store would silently have to be
   // recomputed, or come out blank. This asserts the row is complete.
   console.log("\n── report snapshot");
-  const snapshot = await prisma.priceCheck.findFirst({
-    where: { benchmarkMedian: { not: null } },
-    orderBy: { createdAt: "desc" },
+  // Written through priceCheckRecord — the same mapping the API route uses —
+  // so this checks the application's real code path rather than whatever a
+  // previous run happened to leave in the database.
+  const snapshotInput = {
+    area: "Lekki Phase 1",
+    propertyType: "APARTMENT",
+    purpose: "RENT",
+    bedrooms: 2,
+    price: 3_500_000,
+    priceFrequency: "YEARLY",
+    fees: {
+      agencyFee: 350_000,
+      agreementFee: 350_000,
+      legalFee: 0,
+      cautionFee: 300_000,
+      serviceCharge: 0,
+      otherFees: 0,
+    },
+  };
+  const snapshotResult = await runPriceCheck(snapshotInput);
+  const snapshot = await prisma.priceCheck.create({
+    data: priceCheckRecord(snapshotInput, snapshotResult, { reference: "test fixture" }),
   });
-  if (!snapshot) {
-    expect("a benchmarked price check exists to inspect", false);
+  if (snapshot.benchmarkMedian === null) {
+    expect("the fixture produced a benchmark to snapshot", false);
   } else {
     const requiredForReport: (keyof typeof snapshot)[] = [
       "area", "propertyType", "purpose", "askingPrice", "priceFrequency",
@@ -205,6 +227,52 @@ check("monthly normalizes to yearly", normalizeToAnnual(250_000, "MONTHLY"), 3_0
       return snapshot.effectiveAsking === annual + nonRefundable;
     })());
   }
+
+  // ── Moderation ────────────────────────────────────────────────────────
+  //
+  // countsTowardBenchmark is a JavaScript mirror of the WHERE clause in
+  // fetchComparables: the benchmark filters in SQL, while the admin queue has
+  // to explain per row why something is or is not counting. If the two drift,
+  // the screen moderators trust would misreport the dataset while every
+  // benchmark kept using the old rule. This asserts they select the same set.
+  console.log("\n── moderation");
+  const everything = await prisma.rentEvidence.findMany({ where: { purpose: "RENT" } });
+  const byPredicate = everything.filter(countsTowardBenchmark).map((r) => r.id).sort();
+  const bySql = (
+    await prisma.rentEvidence.findMany({
+      where: {
+        purpose: "RENT",
+        excludedAt: null,
+        OR: [{ bySelfInterested: false }, { proofTier: "DOCUMENTED" }],
+      },
+      select: { id: true },
+    })
+  )
+    .map((r) => r.id)
+    .sort();
+  console.log(`   predicate selects ${byPredicate.length}, SQL selects ${bySql.length} of ${everything.length}`);
+  check("JS eligibility predicate matches the SQL benchmark filter", byPredicate, bySql);
+  expect("the filter actually excludes something, so the check is meaningful", everything.length > bySql.length);
+
+  const review = await buildEvidenceReview();
+  console.log(
+    `   queue: ${review.awaitingReceiptReview.length} awaiting receipt review, ${review.outliers.length} outlier(s), ${review.notCounting.length} held back, ${review.excluded.length} excluded`,
+  );
+  expect("totals.counting agrees with the predicate", review.totals.counting === byPredicate.length);
+  expect("the seeded landlord self-report is held back, not silently dropped",
+    review.notCounting.some((i) => i.bySelfInterested));
+  expect("the seeded admin-excluded row is listed with its reason",
+    review.excluded.some((i) => i.excludedReason.length > 0));
+  // A row must never be judged against a cohort that includes itself, or an
+  // outlier would partly justify its own deviation.
+  const anyScored = review.outliers.concat(review.notCounting).find((i) => i.cohortMedian !== null);
+  if (anyScored) {
+    const self = await prisma.rentEvidence.findUnique({ where: { id: anyScored.id } });
+    expect("a scored row's cohort median is not simply its own value",
+      self !== null && anyScored.cohortMedian !== anyScored.effectiveCost);
+  }
+
+  await prisma.priceCheck.delete({ where: { id: snapshot.id } }).catch(() => {});
 
   console.log(fails ? `\n${fails} CHECK(S) FAILED` : "\nAll valuation checks passed.");
   await prisma.$disconnect();

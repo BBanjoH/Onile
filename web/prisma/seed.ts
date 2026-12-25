@@ -410,6 +410,8 @@ async function main() {
     propertyIndex?: number;
     bySelfInterested?: boolean;
     excludedReason?: string;
+    /** Receipt attached but not yet reviewed — populates the admin queue. */
+    pendingReceipt?: boolean;
   };
 
   const evidenceData: EvidenceSeed[] = [
@@ -445,15 +447,36 @@ async function main() {
     { area: "Ajah", propertyType: "APARTMENT", bedrooms: 2, annualRent: 1_600_000, agencyFee: 160_000, agreementFee: 160_000, yearsAgo: 0, proofTier: "SELF_REPORTED" },
     { area: "Gbagada", propertyType: "APARTMENT", bedrooms: 3, annualRent: 2_400_000, agencyFee: 240_000, yearsAgo: 0, proofTier: "VERIFIED_TENANT" },
     { area: "Ikeja GRA", propertyType: "APARTMENT", bedrooms: 3, annualRent: 4_500_000, agencyFee: 450_000, agreementFee: 450_000, yearsAgo: 0, proofTier: "DOCUMENTED" },
+
+    // A poisoning attempt that the automatic defences do NOT catch: the
+    // submitter is not the landlord of any listing here (an agent on a tenant
+    // account, say), so nothing marks it as self-interested. It is a genuine
+    // like-for-like outlier and should reach a human at /admin/evidence.
+    // Winsorizing already stops it moving the Lekki median much on its own —
+    // the queue is the second line of defence, not the first.
+    { area: "Lekki Phase 1", propertyType: "APARTMENT", bedrooms: 2, annualRent: 5_500_000, yearsAgo: 0, proofTier: "SELF_REPORTED" },
+
+    // Receipts attached but not yet reviewed. Until an admin opens them these
+    // count at ordinary weight rather than the highest, so the people who did
+    // the most to evidence their figure are the ones being under-counted —
+    // which is why they lead the queue at /admin/evidence.
+    { area: "Surulere", propertyType: "APARTMENT", bedrooms: 2, annualRent: 1_300_000, agencyFee: 130_000, agreementFee: 130_000, yearsAgo: 0, proofTier: "SELF_REPORTED", pendingReceipt: true },
+    { area: "Ajah", propertyType: "APARTMENT", bedrooms: 2, annualRent: 1_500_000, agreementFee: 75_000, yearsAgo: 0, proofTier: "SELF_REPORTED", pendingReceipt: true },
   ];
 
   for (const [i, e] of evidenceData.entries()) {
-    const submitter = evidenceSubmitters[i % evidenceSubmitters.length];
     const startedYear = thisYear - e.yearsAgo;
     const startedMonth = ((i * 5) % 12) + 1;
+    // Resolve the submitter before the idempotency check, not after: a
+    // self-interested row is created as the landlord, so looking it up as the
+    // rotating tenant would never find it and every re-seed would add another
+    // copy of the same landlord's inflated figure.
+    const submitterId = e.bySelfInterested
+      ? properties[e.propertyIndex ?? 0].landlordId
+      : evidenceSubmitters[i % evidenceSubmitters.length].id;
     const existing = await prisma.rentEvidence.findFirst({
       where: {
-        submittedById: submitter.id,
+        submittedById: submitterId,
         area: e.area,
         propertyType: e.propertyType,
         startedYear,
@@ -475,11 +498,12 @@ async function main() {
         startedYear,
         startedMonth,
         proofTier: e.proofTier,
-        proofUrl: e.proofTier === "DOCUMENTED" ? "https://example.com/receipts/tenancy-receipt.pdf" : "",
+        proofUrl:
+          e.proofTier === "DOCUMENTED" || e.pendingReceipt
+            ? "https://example.com/receipts/tenancy-receipt.pdf"
+            : "",
         bySelfInterested: e.bySelfInterested ?? false,
-        submittedById: e.bySelfInterested
-          ? properties[e.propertyIndex ?? 0].landlordId
-          : submitter.id,
+        submittedById: submitterId,
         propertyId: e.propertyIndex !== undefined ? properties[e.propertyIndex].id : null,
         excludedAt: e.excludedReason ? new Date() : null,
         excludedReason: e.excludedReason ?? "",
