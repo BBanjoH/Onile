@@ -454,6 +454,32 @@ model ValuationReferral {
   matchedAt  DateTime?
   closedAt   DateTime?
 
+  // --- What the client pays Onile ------------------------------------
+  //
+  // Not a fee for the introduction. A valuer may not pay a third party to
+  // secure introductions (see src/lib/valuers.ts), and a fee charged to the
+  // client purely for access would be the same arrangement with the invoice
+  // pointed the other way. This is payment for work Onile actually performs:
+  // checking the client's own documents, assembling the evidence pack at
+  // /evidence-pack/[id], and seeing the matter through to a firm that has
+  // taken it on.
+  //
+  // Stored in KOBO as an integer. Money in floating point accumulates error,
+  // and a rounding difference on a refund is the kind of thing that destroys
+  // trust far out of proportion to its size.
+  feeKobo Int @default(0)
+  // NONE | QUOTED | PAID | WAIVED | REFUNDED
+  feeStatus    String    @default("NONE")
+  feeQuotedAt  DateTime?
+  feePaidAt    DateTime?
+  refundedAt   DateTime?
+  refundReason String    @default("")
+
+  // When the pack was first issued to the client. Kept because the refund
+  // guarantee turns on whether the work was delivered, not on how the
+  // matter ended.
+  packIssuedAt DateTime?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 

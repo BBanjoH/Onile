@@ -1,5 +1,7 @@
 import { prisma } from "@/lib/db";
 import ReferralActions from "@/components/admin/ReferralActions";
+import ReferralFeeActions from "@/components/admin/ReferralFeeActions";
+import { assessRefund, isChargeablePurpose } from "@/lib/referral-pricing";
 import { matchValuers } from "@/lib/valuers";
 import {
   PROPERTY_TYPE_LABELS,
@@ -109,6 +111,15 @@ export default async function AdminReferralsPage() {
           currentValuerId={r.valuerId}
           candidates={candidatesByState.get(r.state) ?? []}
         />
+
+        <ReferralFeeActions
+          referralId={r.id}
+          feeKobo={r.feeKobo}
+          feeStatus={r.feeStatus}
+          chargeable={isChargeablePurpose(r.purpose)}
+          refund={assessRefund(r)}
+          packIssued={Boolean(r.packIssuedAt)}
+        />
       </div>
     );
   }
@@ -125,6 +136,12 @@ export default async function AdminReferralsPage() {
         <p className="mt-2 text-sm text-gray-600">
           A firm can only be chosen if its ESVARBON registration is confirmed and it covers that
           state. The API refuses anything else.
+        </p>
+        <p className="mt-2 text-sm text-gray-600">
+          Any fee here is for Onile&apos;s own work — checking documents, preparing the evidence
+          pack, finding a firm — never for the introduction itself, and never a share of the
+          valuer&apos;s fee. Where a refund is owed it is flagged on the referral; it should not
+          depend on anyone remembering.
         </p>
       </section>
 

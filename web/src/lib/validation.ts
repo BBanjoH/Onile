@@ -271,3 +271,21 @@ export const updateReferralSchema = z.object({
   valuerId: z.string().trim().min(1).nullable().optional(),
   statusNote: z.string().trim().max(1000).default(""),
 });
+
+export const referralFeeSchema = z
+  .object({
+    action: z.enum(["QUOTE", "MARK_PAID", "WAIVE", "REFUND", "ISSUE_PACK"]),
+    // Kobo, so whole numbers only. Money in floating point accumulates error.
+    feeKobo: z.number().int().nonnegative().max(100_000_000).optional(),
+    note: z.string().trim().max(500).default(""),
+  })
+  .refine((d) => d.action !== "QUOTE" || typeof d.feeKobo === "number", {
+    message: "Give the amount to quote, in kobo",
+    path: ["feeKobo"],
+  })
+  .refine((d) => d.action !== "REFUND" || d.note.trim().length >= 5, {
+    // A refund with no stated reason cannot later be told apart from an
+    // error, and this is money going back to a person.
+    message: "Record why the money is going back",
+    path: ["note"],
+  });

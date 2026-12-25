@@ -26,6 +26,8 @@ import { prisma } from "@/lib/db";
 import { normalizeAreaKey, sameMarket } from "@/lib/geography";
 import { tenancyRuleFor } from "@/lib/tenancy-law";
 import { matchValuers, hasCoverage } from "@/lib/valuers";
+import { assessRefund, canIssuePack, isChargeablePurpose, feeForPurpose } from "@/lib/referral-pricing";
+import { buildEvidencePack } from "@/lib/evidence-pack";
 import { formatNaira } from "@/lib/constants";
 
 let fails = 0;
@@ -399,6 +401,83 @@ check("monthly normalizes to yearly", normalizeToAnnual(250_000, "MONTHLY"), 3_0
   expect("a firm listing no specialisms is offered for any purpose", abujaProbate.length === 1);
   expect("a firm listing specialisms is not offered outside them", lagosProbate.length === 0);
   expect("that same Lagos firm is offered for work it does list", (await matchValuers({ state: "Lagos", purpose: "MORTGAGE" })).length === 1);
+
+  // ── Client-pays: the refund guarantee ─────────────────────────────────
+  //
+  // The client pays for an outcome — an evidence pack, and a registered firm
+  // that took the matter on. Where they did not get it, the money goes back.
+  // Encoded as a rule the admin screen reads, because a refund that depends
+  // on someone remembering is a refund that quietly does not happen.
+  console.log("\n── refund guarantee");
+  const paid = { feeKobo: 2_500_000, feeStatus: "PAID", packIssuedAt: new Date() };
+  const cases: [string, ReturnType<typeof assessRefund>, boolean][] = [
+    ["nobody took it on", assessRefund({ ...paid, status: "DECLINED", valuerId: null }), true],
+    ["matched firm declined", assessRefund({ ...paid, status: "DECLINED", valuerId: "v1" }), true],
+    ["withdrawn before the pack", assessRefund({ ...paid, packIssuedAt: null, status: "CANCELLED", valuerId: null }), true],
+    ["withdrawn after the pack", assessRefund({ ...paid, status: "CANCELLED", valuerId: "v1" }), true],
+    ["valuation delivered", assessRefund({ ...paid, status: "COMPLETED", valuerId: "v1" }), false],
+    ["still in progress", assessRefund({ ...paid, status: "ACCEPTED", valuerId: "v1" }), false],
+    ["nothing was ever paid", assessRefund({ feeKobo: 0, feeStatus: "NONE", status: "DECLINED", valuerId: null, packIssuedAt: null }), false],
+  ];
+  for (const [name, result, expected] of cases) {
+    const ok = result.due === expected;
+    if (!ok) fails++;
+    console.log(`   ${ok ? "ok  " : "FAIL"} ${name} -> refund ${result.due ? "owed" : "not owed"}`);
+  }
+  expect("a refund always carries a stated reason", cases.every(([, r]) => r.reason.length > 0));
+
+  // Releasing the work.
+  check("pack release rules", [
+    canIssuePack({ feeKobo: 0, feeStatus: "NONE" }),
+    canIssuePack({ feeKobo: 2_500_000, feeStatus: "QUOTED" }),
+    canIssuePack({ feeKobo: 2_500_000, feeStatus: "PAID" }),
+    canIssuePack({ feeKobo: 2_500_000, feeStatus: "WAIVED" }),
+  ], [true, false, true, true]);
+
+  // The one population that is never billed.
+  check("a tenant challenging a rent increase is never charged", [
+    isChargeablePurpose("RENT_REVIEW"),
+    feeForPurpose("RENT_REVIEW"),
+    isChargeablePurpose("MORTGAGE"),
+  ], [false, 0, true]);
+
+  // ── Evidence pack: no individual report may escape ────────────────────
+  //
+  // A landlord knows what their own tenant paid. A single identifiable row
+  // would tell them their tenant reported it, and expose that tenant to
+  // retaliation through a document we handed to someone else. The pack
+  // carries distributions, never records.
+  console.log("\n── evidence pack privacy");
+  const referralForPack = await prisma.valuationReferral.findFirst({ where: { state: "Lagos" } });
+  if (!referralForPack) {
+    expect("a referral exists to build a pack from", false);
+  } else {
+    const pack = await buildEvidencePack(referralForPack.id);
+    expect("a pack was produced", pack !== null);
+    if (pack) {
+      const serialized = JSON.stringify(pack);
+      // Nothing that identifies a report or its author may appear.
+      const rows = await prisma.rentEvidence.findMany({
+        where: { state: pack.subject.state },
+        include: { submittedBy: { select: { name: true, email: true } } },
+      });
+      const leakedIds = rows.filter((r) => serialized.includes(r.id));
+      const leakedPeople = rows.filter(
+        (r) => serialized.includes(r.submittedBy.name) || serialized.includes(r.submittedBy.email),
+      );
+      console.log(`   checked ${rows.length} reports against the pack`);
+      expect("no report id appears in the pack", leakedIds.length === 0);
+      expect("no reporter is named in the pack", leakedPeople.length === 0);
+      // Structural: the only per-group detail is a count.
+      expect("the evidence breakdown carries counts and nothing else",
+        pack.tierMix.every((t) => Object.keys(t).sort().join(",") === "count,tier"));
+      // No array in the pack is long enough to be a row listing.
+      const arrays = Object.values(pack).filter(Array.isArray) as unknown[][];
+      expect("the pack contains no per-report listing",
+        arrays.every((a) => a.length <= 4));
+      console.log(`   pack reports n=${pack.benchmark?.sampleSize ?? 0} with ${pack.tierMix.length} evidence tiers, and no rows`);
+    }
+  }
 
   console.log(fails ? `\n${fails} CHECK(S) FAILED` : "\nAll valuation checks passed.");
   await prisma.$disconnect();

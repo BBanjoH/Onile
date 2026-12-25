@@ -272,7 +272,64 @@ Contact details go to an outside professional, so the request is refused
 without explicit affirmative consent, and the moment of consent is stored as
 a timestamp rather than a boolean.
 
-#### On charging for referrals — read before building billing
+#### The client-pays model
+
+Since a valuer may not pay for introductions, the client pays instead — but
+for **work Onile performs**, never for access to a name. A fee charged purely
+for an introduction would be the prohibited arrangement with the invoice
+pointed the other way, and would deserve to be read that way. What is sold is
+the **Valuation Evidence Pack** (`/evidence-pack/[id]`): the market evidence
+assembled, normalized and set out for the valuer, so they begin with the work
+already done rather than from nothing.
+
+Three rules hold it together, all in `src/lib/referral-pricing.ts`:
+
+**Nobody pays to find out whether their rent is fair.** The price check is
+free, needs no login, and stays that way. The population that needs a *formal*
+valuation — buying, raising a mortgage, settling an estate, in a dispute — has
+a transaction and the means behind it. `RENT_REVIEW` is the one purpose that
+can still reach a squeezed tenant, so it can never be charged for; the API
+refuses to quote a fee against it.
+
+**The fee is set to zero by default.** A price is a commercial decision and
+belongs to whoever runs this. The whole flow works at zero, and
+`DEFAULT_FEE_KOBO` is one number to change. Money is stored in **kobo as
+integers** — a rounding error on a refund destroys trust out of all proportion
+to its size.
+
+**There is a refund guarantee, and it is code, not a promise.**
+`assessRefund()` decides when money is owed back — no firm took it on, the
+matched firm declined, withdrawn before delivery — and `/admin/referrals`
+shows the verdict on the referral itself. A refund that depends on someone
+remembering is a refund that quietly does not happen. Note what is *not* a
+reason to refund: a valuation the client dislikes. They paid for the work, not
+for a number, and refunding on an unwelcome result would put Onile's thumb on
+a valuer's independent opinion.
+
+No payment provider is wired up. Recording a payment notes that money arrived
+by whatever means; it does not take one.
+
+##### What the pack must never contain
+
+Individual tenant reports. Not one, at any sample size.
+
+A valuer assessing comparables would genuinely like the rows — but a landlord
+knows what their own tenant paid, and a row reading "3-bed, Independence
+Layout, Q1 2026, ₦1,400,000" would tell them their tenant reported it. That is
+a tenant exposed to retaliation through a document we sold to someone else,
+and the entire dataset depends on that being impossible. So the pack carries
+the distribution, the evidence-quality breakdown, the recency profile and the
+method — everything needed to judge what weight the evidence deserves — and
+never the evidence itself. `npm run test:valuation` asserts no report id and no
+reporter's name can appear in a generated pack.
+
+The evidence breakdown comes from the benchmark itself rather than a separate
+query, because only the benchmark knows which rows survived its match stage. A
+caller re-deriving it described a different set whenever the match widened —
+reporting a median drawn from fifteen reports beside an empty breakdown,
+precisely when a reader most needs it.
+
+#### On charging the valuer — read before building billing
 
 **There is deliberately no commission field in the schema.** NIESV practice
 material states that a registered valuer may not *"offer to provide ... any

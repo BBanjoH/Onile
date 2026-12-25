@@ -339,6 +339,17 @@ export type Benchmark = {
   /** Share of the sample that is documented or from a confirmed tenant. */
   documentedShare: number;
   newestYear: number | null;
+  oldestYear: number | null;
+  /**
+   * How the comparables that were actually used are evidenced, in counts.
+   *
+   * Computed here rather than by callers because only this function knows
+   * which rows survived the match stage. A caller re-deriving it from its own
+   * query would describe a different set — and would do so most misleadingly
+   * exactly when the match had to widen, which is when a reader most needs to
+   * know what the figure rests on.
+   */
+  tierMix: { tier: string; count: number }[];
 };
 
 /** Weighted sample needed before a benchmark earns each confidence label. */
@@ -432,6 +443,11 @@ export function computeBenchmark(rows: EvidenceRow[], query: BenchmarkQuery): Be
       (r) => r.proofTier === "DOCUMENTED" || r.proofTier === "VERIFIED_TENANT",
     ).length;
 
+    const tierCounts = new Map<string, number>();
+    for (const row of matched) {
+      tierCounts.set(row.proofTier, (tierCounts.get(row.proofTier) ?? 0) + 1);
+    }
+
     return {
       median: Math.round(median),
       // With a handful of comps the quartiles can collapse onto the median
@@ -448,6 +464,13 @@ export function computeBenchmark(rows: EvidenceRow[], query: BenchmarkQuery): Be
         (max, r) => (max === null || r.startedYear > max ? r.startedYear : max),
         null,
       ),
+      oldestYear: matched.reduce<number | null>(
+        (min, r) => (min === null || r.startedYear < min ? r.startedYear : min),
+        null,
+      ),
+      tierMix: [...tierCounts.entries()]
+        .map(([tier, count]) => ({ tier, count }))
+        .sort((a, b) => b.count - a.count),
     };
   }
 
