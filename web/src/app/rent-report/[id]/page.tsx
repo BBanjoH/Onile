@@ -379,7 +379,18 @@ export default async function RentReportPage({ params }: { params: Promise<{ id:
         </p>
       </footer>
 
-      <div data-print-hide className="mt-6 rounded-md border border-brand-100 bg-brand-50 p-4">
+      <div data-print-hide className="mt-6 rounded-md border border-gray-200 bg-white p-4">
+        <p className="text-sm text-gray-700">
+          If you need a valuation a bank, court or auditor will accept, this report is not it — only
+          an ESVARBON-registered valuer can issue one.{" "}
+          <Link href={`/formal-valuation?check=${check.id}`} className="font-medium text-brand-700 underline">
+            Ask us to introduce you to one
+          </Link>
+          . The introduction is free.
+        </p>
+      </div>
+
+      <div data-print-hide className="mt-4 rounded-md border border-brand-100 bg-brand-50 p-4">
         <p className="text-sm text-gray-700">
           This report exists because other tenants shared what they paid.{" "}
           <Link href="/what-i-paid" className="font-medium text-brand-700 underline">

@@ -234,6 +234,61 @@ against the gazetted text before presenting it as settled law —
 `LAGOS_AGENCY_FEE_CAP_PERCENT` in `src/lib/constants.ts` is the single place
 to change it.
 
+### Valuation referrals
+
+Onile stops at market information because only an ESVARBON-registered Estate
+Surveyor and Valuer may value property in Nigeria. That boundary produces a
+steady stream of people who need something Onile must not provide — a
+valuation for a mortgage, a court, probate or company accounts — and
+`/formal-valuation` hands them to someone who lawfully can.
+
+The flow: a price-check result or a Fair Rent Report offers an introduction,
+carrying the context already assembled (`?check=<priceCheckId>`); the request
+is reviewed at `/admin/referrals` and matched to a firm from
+`/admin/valuers`.
+
+**The rule this exists to enforce: an unverified firm is never shown to
+anyone.** Presenting someone as a registered valuer when their registration
+has not been checked is the most damaging thing this product could do —
+a person could buy a report that is worthless in the bank or court they
+needed it for, having trusted us for the introduction. So:
+
+- Valuers are created `PENDING` and are invisible until an admin confirms the
+  registration **against the ESVARBON register itself**, not against what the
+  firm said.
+- Verifying requires recording how it was confirmed; the note is kept whatever
+  the outcome.
+- `matchValuers()` applies verification in the query rather than filtering
+  afterwards, so no caller can forget to check.
+- The admin API independently refuses to match a referral to an unverified
+  firm, or to one that does not cover that state, so the UI is not the only
+  thing standing in the way.
+- ESVARBON numbers are unique: a duplicate means someone has copied another
+  practitioner's credentials.
+- `npm run test:valuation` sweeps every state in the fixture and asserts no
+  unverified firm surfaces anywhere.
+
+Contact details go to an outside professional, so the request is refused
+without explicit affirmative consent, and the moment of consent is stored as
+a timestamp rather than a boolean.
+
+#### On charging for referrals — read before building billing
+
+**There is deliberately no commission field in the schema.** NIESV practice
+material states that a registered valuer may not *"offer to provide ... any
+gift or favour whether in money or kind designed to secure instruction for
+work or introduction of a client"*, which reads as a bar on a valuer paying
+for introductions. A schema column for per-referral commission would quietly
+encode a model that may be impermissible, and would be awkward to unwind once
+firms were signed up against it.
+
+What this does not rule out: charging the **client** for Onile's own work in
+preparing the evidence pack, which is a different transaction from a valuer
+paying for leads. The UI currently promises the introduction is free and that
+Onile takes no share of the valuer's fee — change that copy only after the
+2015 ESVARBON Code of Professional Conduct has been read in full. The claims
+above come from course material and press reporting, not the Code itself.
+
 ### Tests
 
 `npm run test:valuation` (needs a seeded database) covers the cost

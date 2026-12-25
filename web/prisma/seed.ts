@@ -546,6 +546,71 @@ async function main() {
     });
   }
 
+
+  // --- Demo valuers -----------------------------------------------------
+  //
+  // DELIBERATELY AND OBVIOUSLY FICTIONAL. These are placeholders so the
+  // referral screens have something to show in development.
+  //
+  // Every registration number below is prefixed "DEMO" and every firm name
+  // says so, because a plausible-looking ESVARBON number attached to a
+  // plausible-looking firm is not harmless test data: it could be taken for
+  // a real registered practitioner by someone about to pay for a valuation.
+  // Replace all of these with firms whose registration has actually been
+  // checked against the ESVARBON register before this goes anywhere near
+  // real users.
+
+  const valuerSeeds = [
+    {
+      firmName: "DEMO ONLY — Adeyemi & Partners (not a real firm)",
+      contactName: "Demo Contact",
+      esvarbonNumber: "DEMO-NOT-REAL-0001",
+      niesvNumber: "DEMO-0001",
+      phone: "2348000000001",
+      email: "demo1@example.invalid",
+      statesCovered: "Lagos,Ogun",
+      specialisms: "MORTGAGE,SALE_PURCHASE,COURT",
+      verificationStatus: "VERIFIED",
+      verificationNote: "Demo record only — no registration was checked, because this firm does not exist.",
+    },
+    {
+      firmName: "DEMO ONLY — Capital Valuers Abuja (not a real firm)",
+      contactName: "Demo Contact",
+      esvarbonNumber: "DEMO-NOT-REAL-0002",
+      niesvNumber: "DEMO-0002",
+      phone: "2348000000002",
+      email: "demo2@example.invalid",
+      statesCovered: "FCT (Abuja),Nasarawa,Niger",
+      specialisms: "",
+      verificationStatus: "VERIFIED",
+      verificationNote: "Demo record only — no registration was checked, because this firm does not exist.",
+    },
+    {
+      firmName: "DEMO ONLY — Awaiting Check Ltd (not a real firm)",
+      contactName: "Demo Contact",
+      esvarbonNumber: "DEMO-NOT-REAL-0003",
+      niesvNumber: "",
+      phone: "2348000000003",
+      email: "demo3@example.invalid",
+      statesCovered: "Rivers,Delta",
+      specialisms: "PROBATE",
+      verificationStatus: "PENDING",
+      verificationNote: "",
+    },
+  ];
+
+  for (const v of valuerSeeds) {
+    const existing = await prisma.valuer.findUnique({ where: { esvarbonNumber: v.esvarbonNumber } });
+    if (existing) continue;
+    await prisma.valuer.create({
+      data: {
+        ...v,
+        verifiedAt: v.verificationStatus === "VERIFIED" ? new Date() : null,
+        active: v.verificationStatus === "VERIFIED",
+      },
+    });
+  }
+
   console.log("Seed complete.");
   console.log("Demo accounts (password: password123):");
   console.log("  Landlord:  tunde.owner@example.com");
@@ -556,6 +621,7 @@ async function main() {
   console.log("  Tenant:    femi.tenant@example.com");
   console.log("  Admin:     admin@onile.app (Trust & Safety dashboard at /admin)");
   console.log(`Achieved-rent evidence rows: ${await prisma.rentEvidence.count()}`);
+  console.log(`Demo valuers (fictional — replace before real use): ${await prisma.valuer.count()}`);
 }
 
 main()

@@ -289,6 +289,25 @@ export default function PriceCheckPage() {
             </div>
           )}
 
+          {reportId && (
+            <div className="rounded-lg border border-gray-200 bg-white p-4">
+              <h3 className="font-semibold text-gray-900">Need this for a bank, a court or probate?</h3>
+              <p className="mt-1 text-sm text-gray-700">
+                What you see above is market information. A bank, a court or an auditor will not
+                accept it — those need a valuation, and only an ESVARBON-registered Estate Surveyor
+                and Valuer may issue one. We will introduce you to a registered valuer and pass on
+                the figures you already have. The introduction is free and we take no share of
+                their fee.
+              </p>
+              <Link
+                href={`/formal-valuation?check=${reportId}`}
+                className="mt-3 inline-block rounded-md border border-brand-600 px-4 py-2 text-sm font-medium text-brand-700 hover:bg-brand-50"
+              >
+                Get a formal valuation
+              </Link>
+            </div>
+          )}
+
           <div className="rounded-lg border border-brand-100 bg-brand-50 p-4">
             <h3 className="font-semibold text-brand-700">Have you rented before?</h3>
             <p className="mt-1 text-sm text-gray-700">

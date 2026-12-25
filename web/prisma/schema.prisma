@@ -32,9 +32,10 @@ model User {
   isVerifiedOwner Boolean  @default(false)
   createdAt       DateTime @default(now())
 
-  properties   Property[]
-  reviews      Review[]
-  rentEvidence RentEvidence[]
+  properties        Property[]
+  reviews           Review[]
+  rentEvidence      RentEvidence[]
+  valuationReferrals ValuationReferral[]
 
   @@index([role])
 }
@@ -344,4 +345,119 @@ model PriceCheck {
 
   @@index([state, areaKey, propertyType])
   @@index([createdAt])
+}
+
+// --- Formal valuation referrals ----------------------------------------
+//
+// Onile deliberately stops short of valuing property, because under the
+// Estate Surveyors and Valuers (Registration) Act only a valuer registered
+// with ESVARBON may do so. That boundary creates a steady stream of people
+// who need something Onile must not provide — a valuation for a mortgage,
+// a court, probate or company accounts — and this is how they are handed to
+// someone who can lawfully provide it.
+//
+// ON MONEY, DELIBERATELY ABSENT: there is no per-referral fee field here.
+// NIESV practice material states that a registered valuer may not "offer to
+// provide ... any gift or favour whether in money or kind designed to secure
+// instruction for work or introduction of a client", which reads as a bar on
+// a valuer paying for introductions. A schema with a commission column would
+// quietly encode a model that may be impermissible. Read the ESVARBON Code of
+// Professional Conduct (2015) before settling the commercial arrangement; a
+// fee charged to the *client* for preparing the evidence pack sits outside
+// that rule, but that is a decision to take with the Code in hand, not a
+// default to bake into a migration.
+
+model Valuer {
+  id String @id @default(cuid())
+
+  firmName    String
+  contactName String
+
+  // The registration that makes a valuation lawful. Unique, because one
+  // number belongs to one practitioner and a duplicate means somebody has
+  // copied another's credentials.
+  esvarbonNumber String @unique
+  // Membership of the professional body; separate from registration, and on
+  // its own it does not authorise a valuation.
+  niesvNumber    String @default("")
+
+  phone String
+  email String
+
+  // Comma-separated state names this practice will travel to. A valuer is
+  // registered nationally but works regionally, and sending someone in Yobe
+  // to a Lagos firm helps nobody.
+  statesCovered String
+  // Comma-separated referral purposes this firm takes on.
+  specialisms   String @default("")
+
+  // PENDING | VERIFIED | REJECTED | SUSPENDED
+  //
+  // Only VERIFIED is ever shown to a user. Presenting an unregistered person
+  // as a registered valuer is the most damaging thing this product could do:
+  // someone could rely on a worthless report for a mortgage or in court.
+  verificationStatus String    @default("PENDING")
+  verifiedAt         DateTime?
+  verifiedById       String?
+  verificationNote   String    @default("")
+
+  // Set false to stop new referrals without losing the firm's history.
+  active Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  referrals ValuationReferral[]
+
+  @@index([verificationStatus, active])
+}
+
+model ValuationReferral {
+  id String @id @default(cuid())
+
+  requestedById String
+  requestedBy   User   @relation(fields: [requestedById], references: [id], onDelete: Cascade)
+
+  // Contact details as given for this request, which may differ from the
+  // account's — someone may be arranging this for a parent.
+  contactName  String
+  contactPhone String
+  contactEmail String @default("")
+
+  // When the requester agreed that these details may be passed to a
+  // registered valuer. Never null in practice: the API refuses a referral
+  // without it, because this is personal data going to a third party.
+  consentToShareAt DateTime
+
+  // MORTGAGE | COURT | PROBATE | COMPANY_ACCOUNTS | INSURANCE | SALE_PURCHASE | RENT_REVIEW | OTHER
+  purpose     String
+  purposeNote String @default("")
+
+  state        String
+  area         String
+  propertyType String
+  bedrooms     Int?
+  address      String @default("")
+
+  // The price check that prompted this, where there was one. It gives the
+  // valuer the context the person already assembled rather than making them
+  // start from nothing — and it is the honest handover: here is the market
+  // information we produced, which is not a valuation.
+  priceCheckId String?
+
+  valuerId String?
+  valuer   Valuer? @relation(fields: [valuerId], references: [id], onDelete: SetNull)
+
+  // NEW | MATCHED | ACCEPTED | DECLINED | COMPLETED | CANCELLED
+  status     String    @default("NEW")
+  statusNote String    @default("")
+  matchedAt  DateTime?
+  closedAt   DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status])
+  @@index([state])
+  @@index([requestedById])
 }

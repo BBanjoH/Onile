@@ -25,6 +25,7 @@ import {
 import { prisma } from "@/lib/db";
 import { normalizeAreaKey, sameMarket } from "@/lib/geography";
 import { tenancyRuleFor } from "@/lib/tenancy-law";
+import { matchValuers, hasCoverage } from "@/lib/valuers";
 import { formatNaira } from "@/lib/constants";
 
 let fails = 0;
@@ -351,6 +352,53 @@ check("monthly normalizes to yearly", normalizeToAnnual(250_000, "MONTHLY"), 3_0
   }
 
   await prisma.priceCheck.delete({ where: { id: snapshot.id } }).catch(() => {});
+
+  // ── Valuer referrals ──────────────────────────────────────────────────
+  //
+  // Onile may not value property; only an ESVARBON-registered valuer may.
+  // The one thing this directory must never do is present someone as
+  // registered when their registration has not been checked — a person
+  // could buy a report that is worthless in the bank or court they needed it
+  // for, having trusted us for the introduction.
+  console.log("\n── valuer referrals");
+
+  const allValuers = await prisma.valuer.count();
+  const verifiedCount = await prisma.valuer.count({ where: { verificationStatus: "VERIFIED", active: true } });
+  const lagosMatches = await matchValuers({ state: "Lagos" });
+  console.log(`   ${allValuers} firms on file, ${verifiedCount} verified and active`);
+  console.log(`   Lagos matches: ${lagosMatches.map((v) => v.firmName).join(", ") || "none"}`);
+  expect("the fixture has an unverified firm, so this check means something", allValuers > verifiedCount);
+
+  // Nothing unverified may surface, under any query.
+  const everyState = [...new Set((await prisma.valuer.findMany({ select: { statesCovered: true } })).flatMap((v) => v.statesCovered.split(",").map((x) => x.trim())))];
+  const surfaced = new Set<string>();
+  for (const st of everyState) {
+    for (const m of await matchValuers({ state: st })) surfaced.add(m.id);
+  }
+  const unverifiedIds = new Set(
+    (await prisma.valuer.findMany({ where: { NOT: { verificationStatus: "VERIFIED" } }, select: { id: true } })).map((v) => v.id),
+  );
+  const leaked = [...surfaced].filter((id) => unverifiedIds.has(id));
+  console.log(`   searched ${everyState.length} states; unverified firms surfaced: ${leaked.length}`);
+  expect("no unverified firm is ever returned for any state", leaked.length === 0);
+
+  // Coverage is respected rather than decorative.
+  const rivers = await matchValuers({ state: "Rivers" });
+  console.log(`   Rivers matches: ${rivers.length} (the only Rivers firm is unverified)`);
+  expect("a state served only by an unverified firm reports no coverage", rivers.length === 0);
+  expect("hasCoverage agrees", (await hasCoverage("Rivers")) === false);
+  expect("a state no firm lists has no coverage", (await hasCoverage("Yobe")) === false);
+  expect("Lagos does have coverage", (await hasCoverage("Lagos")) === true);
+  expect("every Lagos match actually lists Lagos", lagosMatches.every((v) => v.statesCovered.includes("Lagos")));
+
+  // Specialisms: a firm that lists some is taken at its word; one that lists
+  // none takes anything.
+  const abujaProbate = await matchValuers({ state: "FCT (Abuja)", purpose: "PROBATE" });
+  const lagosProbate = await matchValuers({ state: "Lagos", purpose: "PROBATE" });
+  console.log(`   FCT probate: ${abujaProbate.length}, Lagos probate: ${lagosProbate.length}`);
+  expect("a firm listing no specialisms is offered for any purpose", abujaProbate.length === 1);
+  expect("a firm listing specialisms is not offered outside them", lagosProbate.length === 0);
+  expect("that same Lagos firm is offered for work it does list", (await matchValuers({ state: "Lagos", purpose: "MORTGAGE" })).length === 1);
 
   console.log(fails ? `\n${fails} CHECK(S) FAILED` : "\nAll valuation checks passed.");
   await prisma.$disconnect();

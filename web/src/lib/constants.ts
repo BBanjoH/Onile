@@ -150,3 +150,62 @@ export const FEE_KEYS = Object.keys(FEE_LABELS) as FeeKey[];
  * Agency fee ceilings are set per state — see src/lib/tenancy-law.ts. There
  * is no national cap, so there is deliberately no national constant here.
  */
+
+// --- Formal valuation referrals ----------------------------------------
+
+export const REFERRAL_PURPOSES = [
+  "MORTGAGE",
+  "COURT",
+  "PROBATE",
+  "COMPANY_ACCOUNTS",
+  "INSURANCE",
+  "SALE_PURCHASE",
+  "RENT_REVIEW",
+  "OTHER",
+] as const;
+export type ReferralPurpose = (typeof REFERRAL_PURPOSES)[number];
+
+export const REFERRAL_PURPOSE_LABELS: Record<ReferralPurpose, string> = {
+  MORTGAGE: "A mortgage or bank loan",
+  COURT: "A court case or legal dispute",
+  PROBATE: "Probate, inheritance or family settlement",
+  COMPANY_ACCOUNTS: "Company accounts or an audit",
+  INSURANCE: "Insurance cover",
+  SALE_PURCHASE: "Buying or selling the property",
+  RENT_REVIEW: "A rent review or tenancy dispute",
+  OTHER: "Something else",
+};
+
+export const REFERRAL_STATUSES = [
+  "NEW",
+  "MATCHED",
+  "ACCEPTED",
+  "DECLINED",
+  "COMPLETED",
+  "CANCELLED",
+] as const;
+export type ReferralStatus = (typeof REFERRAL_STATUSES)[number];
+
+export const REFERRAL_STATUS_LABELS: Record<ReferralStatus, string> = {
+  NEW: "Waiting to be matched",
+  MATCHED: "Introduced to a valuer",
+  ACCEPTED: "Valuer took it on",
+  DECLINED: "Valuer could not take it",
+  COMPLETED: "Valuation issued",
+  CANCELLED: "Withdrawn",
+};
+
+export const VALUER_VERIFICATION_STATUSES = [
+  "PENDING",
+  "VERIFIED",
+  "REJECTED",
+  "SUSPENDED",
+] as const;
+export type ValuerVerificationStatus = (typeof VALUER_VERIFICATION_STATUSES)[number];
+
+export const VALUER_VERIFICATION_LABELS: Record<ValuerVerificationStatus, string> = {
+  PENDING: "Registration not yet checked",
+  VERIFIED: "ESVARBON registration confirmed",
+  REJECTED: "Registration could not be confirmed",
+  SUSPENDED: "Suspended from referrals",
+};

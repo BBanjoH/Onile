@@ -51,6 +51,13 @@ mobile/   Expo React Native app — a wrapper that builds into a real,
   to a landlord or use in support of a challenge to a rent increase. Full
   write-up, including how the dataset is defended against landlords inflating
   it, in `web/README.md`.
+- **Valuation referrals.** Onile may not value property — only an
+  ESVARBON-registered Estate Surveyor and Valuer may — so people who need a
+  valuation for a mortgage, a court or probate are introduced to one at
+  `/formal-valuation`, carrying the figures they already have. Firms are
+  invisible until their registration has been checked against the ESVARBON
+  register. See `web/README.md`, including why there is deliberately no
+  referral-commission field.
 - Ships as an installable PWA (add-to-home-screen on any phone) in addition
   to being a normal website.
 

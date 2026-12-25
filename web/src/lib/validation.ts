@@ -8,6 +8,9 @@ import {
   ROLES,
   RELATIONSHIP_TYPES,
   DOC_TYPES,
+  REFERRAL_PURPOSES,
+  REFERRAL_STATUSES,
+  VALUER_VERIFICATION_STATUSES,
 } from "@/lib/constants";
 import { NIGERIAN_STATES } from "@/lib/geography";
 
@@ -214,3 +217,57 @@ export const moderateRentEvidenceSchema = z.object({
 
 export type PriceCheckInput = z.infer<typeof priceCheckSchema>;
 export type CreateRentEvidenceInput = z.infer<typeof createRentEvidenceSchema>;
+
+// --- Formal valuation referrals ----------------------------------------
+
+export const createReferralSchema = z.object({
+  purpose: z.enum(REFERRAL_PURPOSES),
+  purposeNote: z.string().trim().max(1000).default(""),
+
+  state: z.enum(NIGERIAN_STATES),
+  area: z.string().trim().min(2).max(100),
+  propertyType: z.enum(PROPERTY_TYPES),
+  bedrooms: z.number().int().min(0).max(50).nullable().optional(),
+  address: z.string().trim().max(300).default(""),
+
+  contactName: z.string().trim().min(2).max(100),
+  contactPhone: phoneSchema,
+  contactEmail: z.union([z.string().trim().email(), z.literal("")]).default(""),
+
+  priceCheckId: z.string().trim().min(1).optional(),
+
+  // Not a formality. These details are passed to an outside professional, so
+  // the request is refused without an explicit, affirmative agreement rather
+  // than a pre-ticked box or a line of small print.
+  consentToShare: z.literal(true, {
+    errorMap: () => ({
+      message:
+        "Please confirm we may pass your name and phone number to a registered valuer — we cannot make an introduction otherwise",
+    }),
+  }),
+});
+
+export const createValuerSchema = z.object({
+  firmName: z.string().trim().min(2).max(150),
+  contactName: z.string().trim().min(2).max(100),
+  // Free-form because ESVARBON numbering is not something to guess a format
+  // for; an over-strict pattern would reject real practitioners.
+  esvarbonNumber: z.string().trim().min(3).max(60),
+  niesvNumber: z.string().trim().max(60).default(""),
+  phone: phoneSchema,
+  email: z.string().trim().email(),
+  statesCovered: z.array(z.enum(NIGERIAN_STATES)).min(1, "Choose at least one state"),
+  specialisms: z.array(z.enum(REFERRAL_PURPOSES)).default([]),
+});
+
+export const reviewValuerSchema = z.object({
+  verificationStatus: z.enum(VALUER_VERIFICATION_STATUSES),
+  verificationNote: z.string().trim().max(1000).default(""),
+  active: z.boolean().optional(),
+});
+
+export const updateReferralSchema = z.object({
+  status: z.enum(REFERRAL_STATUSES).optional(),
+  valuerId: z.string().trim().min(1).nullable().optional(),
+  statusNote: z.string().trim().max(1000).default(""),
+});
