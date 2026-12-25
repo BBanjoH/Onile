@@ -10,7 +10,8 @@
     "db:push": "prisma db push",
     "db:seed": "tsx prisma/seed.ts",
     "db:studio": "prisma studio",
-    "test:valuation": "tsx scripts/test-valuation.ts"
+    "test:valuation": "tsx scripts/test-valuation.ts",
+    "test:webhook": "bash scripts/test-webhook.sh"
   },
   "dependencies": {
     "@prisma/client": "^5.20.0",

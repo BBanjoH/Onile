@@ -480,10 +480,60 @@ model ValuationReferral {
   // matter ended.
   packIssuedAt DateTime?
 
+  // Our own reference for the payment attempt, sent to the provider as
+  // tx_ref and echoed back on the webhook. Unique, so a reference can only
+  // ever belong to one referral.
+  paymentRef      String? @unique
+  paymentProvider String  @default("")
+  // The provider's own transaction id, kept for reconciliation and for the
+  // server-side verification call that actually decides whether to fulfil.
+  providerTxId    String  @default("")
+  paymentCurrency String  @default("NGN")
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([status])
   @@index([state])
   @@index([requestedById])
+}
+
+
+// Every payment notification received, whether or not it was acted on.
+//
+// Two jobs. The unique constraint on (provider, eventId) is what makes
+// webhook handling idempotent: providers retry on any non-2xx, and on a slow
+// response they retry a delivery that in fact succeeded, so the same
+// successful payment arrives more than once as a matter of course. Without
+// this a retry would mark a referral paid twice, or worse, re-trigger
+// fulfilment after a refund.
+//
+// It is also the reconciliation trail. A payment dispute is argued from
+// records, and "we have no note of that" is not an argument.
+model PaymentEvent {
+  id String @id @default(cuid())
+
+  provider String
+  // The provider's identifier for this transaction. Deliberately not the
+  // delivery id: the same transaction redelivered must collide here.
+  eventId  String
+  txRef    String
+
+  // What the provider said, and what we made of it.
+  rawStatus String
+  accepted  Boolean @default(false)
+  // Why it was rejected, where it was — a forged hash, an amount that did
+  // not match the quote, an unknown reference.
+  rejectedReason String @default("")
+
+  amountKobo Int    @default(0)
+  currency   String @default("")
+
+  referralId String?
+
+  createdAt DateTime @default(now())
+
+  @@unique([provider, eventId])
+  @@index([txRef])
+  @@index([referralId])
 }

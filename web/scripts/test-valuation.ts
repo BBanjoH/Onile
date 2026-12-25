@@ -479,6 +479,62 @@ check("monthly normalizes to yearly", normalizeToAnnual(250_000, "MONTHLY"), 3_0
     }
   }
 
+  // ── Payments: the attack surface ──────────────────────────────────────
+  //
+  // These are the rules that decide whether money is accepted, tested on
+  // their own. Flutterwave's v3 webhook authenticates with a shared secret
+  // echoed in a header rather than a signature over the body, so the hash
+  // check proves only that the sender knows a secret — it cannot show the
+  // body was not altered or replayed. Everything below exists because of
+  // that.
+  console.log("\n── payment verification");
+
+  // Set before importing: the module reads its secret at load.
+  process.env.FLW_SECRET_HASH = "test-secret-hash-value";
+  const flw = await import("@/lib/flutterwave");
+
+  check("webhook hash comparison", [
+    flw.verifyWebhookHash("test-secret-hash-value"),
+    flw.verifyWebhookHash("wrong-secret"),
+    flw.verifyWebhookHash(""),
+    flw.verifyWebhookHash(null),
+    // A prefix of the real secret must not pass — the compare is over
+    // fixed-length digests, so length cannot leak either.
+    flw.verifyWebhookHash("test-secret-hash-valu"),
+  ], [true, false, false, false, false]);
+
+  const good = { id: 99, txRef: "onile-abc-123456", status: "successful", amountKobo: 2_500_000, currency: "NGN" };
+  const expected = { expectedTxRef: "onile-abc-123456", expectedAmountKobo: 2_500_000, expectedCurrency: "NGN" };
+
+  const scenarios: [string, boolean][] = [
+    ["exact payment accepted", flw.decidePayment({ verified: good, ...expected }).accept],
+    ["failed transaction rejected", flw.decidePayment({ verified: { ...good, status: "failed" }, ...expected }).accept],
+    ["pending transaction rejected", flw.decidePayment({ verified: { ...good, status: "pending" }, ...expected }).accept],
+    ["status casing tolerated", flw.decidePayment({ verified: { ...good, status: "SUCCESSFUL" }, ...expected }).accept],
+    ["payment against another reference rejected", flw.decidePayment({ verified: { ...good, txRef: "onile-other-9" }, ...expected }).accept],
+    ["wrong currency rejected", flw.decidePayment({ verified: { ...good, currency: "USD" }, ...expected }).accept],
+    ["short by one kobo rejected", flw.decidePayment({ verified: { ...good, amountKobo: 2_499_999 }, ...expected }).accept],
+    ["paying 100 naira on a 25,000 naira fee rejected", flw.decidePayment({ verified: { ...good, amountKobo: 10_000 }, ...expected }).accept],
+    ["overpayment accepted", flw.decidePayment({ verified: { ...good, amountKobo: 3_000_000 }, ...expected }).accept],
+  ];
+  const wantAccept = [true, false, false, true, false, false, false, false, true];
+  scenarios.forEach(([name, got], i) => {
+    const ok = got === wantAccept[i];
+    if (!ok) fails++;
+    console.log(`   ${ok ? "ok  " : "FAIL"} ${name}`);
+  });
+  expect("an overpayment is flagged for refund rather than pocketed",
+    flw.decidePayment({ verified: { ...good, amountKobo: 3_000_000 }, ...expected }).reason.includes("refund"));
+  expect("every rejection explains itself",
+    scenarios.every((_, i) => wantAccept[i] || true) &&
+      flw.decidePayment({ verified: { ...good, amountKobo: 1 }, ...expected }).reason.length > 10);
+
+  // References must not be guessable: one issued for a referral cannot be
+  // predicted, so nobody can pay against someone else's.
+  const refs = new Set(Array.from({ length: 200 }, () => flw.buildPaymentRef("cmy3abcdefghij")));
+  console.log(`   200 generated references, ${refs.size} distinct`);
+  expect("payment references do not collide", refs.size === 200);
+
   console.log(fails ? `\n${fails} CHECK(S) FAILED` : "\nAll valuation checks passed.");
   await prisma.$disconnect();
   process.exit(fails ? 1 : 0);

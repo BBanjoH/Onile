@@ -309,6 +309,53 @@ a valuer's independent opinion.
 No payment provider is wired up. Recording a payment notes that money arrived
 by whatever means; it does not take one.
 
+##### Taking payment
+
+Flutterwave, via **hosted checkout** — the payer goes to Flutterwave's own
+page. Card details never reach this server, which keeps the whole application
+out of PCI DSS scope. `src/lib/flutterwave.ts` follows the pattern in the
+Flutterwave plugin's setup skill.
+
+**Nothing is ever marked paid because somebody said so.** Two inputs claim a
+payment succeeded, and neither is trusted:
+
+- *The browser returning from checkout.* Flutterwave appends `status`,
+  `tx_ref` and `transaction_id` to the redirect. None are read.
+  `/referral-payment/[id]` shows the **stored** status, which only the webhook
+  can have changed. The cost is that an honest payer can briefly see "not
+  confirmed yet" on a payment that did succeed; that is the right way round.
+- *The webhook body.* Flutterwave v3 authenticates webhooks with a shared
+  secret echoed in a `verif-hash` header — **not** an HMAC over the payload.
+  It proves the sender knows a secret; it cannot show the body was not
+  altered or replayed. So the hash check is a filter, not the decision.
+
+The decision comes from calling `/transactions/{id}/verify` and checking what
+Flutterwave says: status successful, reference matching the one we issued,
+currency matching, and the amount not short. Underpayment is refused with no
+tolerance. Overpayment is accepted and flagged for refund, since refusing it
+would leave the payer out of pocket with nothing to show.
+
+Idempotency is a unique constraint on `PaymentEvent (provider, eventId)`, not
+a check-then-write that two concurrent deliveries would both pass. Providers
+retry on any non-2xx and on slow responses retry deliveries that in fact
+succeeded, so duplicates are routine. Every notification is recorded whether
+accepted or not, because a payment dispute is argued from records.
+
+Verify it with `npm run test:webhook` against a running server. The decision
+rules themselves are covered by `npm run test:valuation`: forged and near-miss
+signatures, payment against another reference, wrong currency, short by one
+kobo, ₦100 against a ₦25,000 fee, and overpayment.
+
+The property worth re-checking after any change here: a webhook carrying the
+**correct secret**, a **real reference** and a claim of success must still
+fulfil nothing unless Flutterwave itself confirms it.
+
+**Configuration.** `FLW_SECRET_KEY` and `FLW_SECRET_HASH`, both optional — unset,
+the referral flow still works end to end and the app simply says online
+payment is not switched on. Use a test key (`FLWSECK_TEST-…`) anywhere that is
+not production, and point the dashboard webhook at
+`/api/webhooks/flutterwave`.
+
 ##### What the pack must never contain
 
 Individual tenant reports. Not one, at any sample size.
