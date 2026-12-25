@@ -1,5 +1,6 @@
 import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
+import { normalizeAreaKey } from "../src/lib/geography";
 
 const prisma = new PrismaClient();
 
@@ -397,6 +398,7 @@ async function main() {
 
   const thisYear = new Date().getFullYear();
   type EvidenceSeed = {
+    state?: string;
     area: string;
     propertyType: string;
     bedrooms: number | null;
@@ -456,6 +458,36 @@ async function main() {
     // the queue is the second line of defence, not the first.
     { area: "Lekki Phase 1", propertyType: "APARTMENT", bedrooms: 2, annualRent: 5_500_000, yearsAgo: 0, proofTier: "SELF_REPORTED" },
 
+    // --- Other states ---------------------------------------------------
+    //
+    // Markets outside Lagos, so the national benchmark has something to work
+    // with and the state scoping is exercised rather than merely asserted.
+    { state: "FCT (Abuja)", area: "Gwarinpa", propertyType: "APARTMENT", bedrooms: 3, annualRent: 4_000_000, agencyFee: 400_000, agreementFee: 400_000, yearsAgo: 0, proofTier: "DOCUMENTED" },
+    { state: "FCT (Abuja)", area: "Gwarinpa", propertyType: "APARTMENT", bedrooms: 3, annualRent: 3_600_000, agencyFee: 360_000, yearsAgo: 0, proofTier: "VERIFIED_TENANT" },
+    { state: "FCT (Abuja)", area: "Lugbe", propertyType: "APARTMENT", bedrooms: 2, annualRent: 1_500_000, agreementFee: 75_000, yearsAgo: 0, proofTier: "SELF_REPORTED" },
+    { state: "FCT (Abuja)", area: "Maitama", propertyType: "DUPLEX", bedrooms: 4, annualRent: 15_000_000, agencyFee: 1_500_000, yearsAgo: 0, proofTier: "DOCUMENTED" },
+
+    { state: "Rivers", area: "GRA Phase 2", propertyType: "APARTMENT", bedrooms: 3, annualRent: 2_800_000, agencyFee: 280_000, agreementFee: 280_000, yearsAgo: 0, proofTier: "DOCUMENTED" },
+    { state: "Rivers", area: "GRA Phase 2", propertyType: "APARTMENT", bedrooms: 3, annualRent: 3_000_000, agencyFee: 300_000, yearsAgo: 1, proofTier: "VERIFIED_TENANT" },
+    { state: "Rivers", area: "Rumuokoro", propertyType: "APARTMENT", bedrooms: 2, annualRent: 900_000, agencyFee: 90_000, yearsAgo: 0, proofTier: "SELF_REPORTED" },
+
+    { state: "Oyo", area: "Bodija", propertyType: "APARTMENT", bedrooms: 3, annualRent: 1_200_000, agencyFee: 120_000, agreementFee: 120_000, yearsAgo: 0, proofTier: "DOCUMENTED" },
+    { state: "Oyo", area: "Bodija", propertyType: "APARTMENT", bedrooms: 3, annualRent: 1_000_000, agreementFee: 100_000, yearsAgo: 1, proofTier: "VERIFIED_TENANT" },
+    { state: "Oyo", area: "Akobo", propertyType: "SELF_CONTAIN", bedrooms: 1, annualRent: 250_000, yearsAgo: 0, proofTier: "SELF_REPORTED" },
+
+    { state: "Enugu", area: "Independence Layout", propertyType: "APARTMENT", bedrooms: 3, annualRent: 1_400_000, agencyFee: 140_000, yearsAgo: 0, proofTier: "VERIFIED_TENANT" },
+    { state: "Enugu", area: "New Haven", propertyType: "APARTMENT", bedrooms: 2, annualRent: 800_000, agencyFee: 80_000, yearsAgo: 0, proofTier: "DOCUMENTED" },
+
+    // A deliberate name collision. "Sabon Gari" is a real area in several
+    // northern states, and these two markets price completely differently.
+    // If state scoping ever regressed, the Kano benchmark would be dragged
+    // by Taraba evidence and vice versa — so the test suite checks exactly
+    // this pair.
+    { state: "Kano", area: "Sabon Gari", propertyType: "APARTMENT", bedrooms: 2, annualRent: 700_000, agencyFee: 70_000, yearsAgo: 0, proofTier: "DOCUMENTED" },
+    { state: "Kano", area: "Sabon Gari", propertyType: "APARTMENT", bedrooms: 2, annualRent: 650_000, agencyFee: 65_000, yearsAgo: 0, proofTier: "VERIFIED_TENANT" },
+    { state: "Taraba", area: "Sabon Gari", propertyType: "APARTMENT", bedrooms: 2, annualRent: 300_000, yearsAgo: 0, proofTier: "SELF_REPORTED" },
+    { state: "Taraba", area: "Sabon Gari", propertyType: "APARTMENT", bedrooms: 2, annualRent: 280_000, yearsAgo: 0, proofTier: "VERIFIED_TENANT" },
+
     // Receipts attached but not yet reviewed. Until an admin opens them these
     // count at ordinary weight rather than the highest, so the people who did
     // the most to evidence their figure are the ones being under-counted —
@@ -477,6 +509,7 @@ async function main() {
     const existing = await prisma.rentEvidence.findFirst({
       where: {
         submittedById: submitterId,
+        state: e.state ?? "Lagos",
         area: e.area,
         propertyType: e.propertyType,
         startedYear,
@@ -486,7 +519,9 @@ async function main() {
     if (existing) continue;
     await prisma.rentEvidence.create({
       data: {
+        state: e.state ?? "Lagos",
         area: e.area,
+        areaKey: normalizeAreaKey(e.area),
         propertyType: e.propertyType,
         purpose: "RENT",
         bedrooms: e.bedrooms,

@@ -71,30 +71,13 @@ export const DOC_TYPE_LABELS: Record<DocType, string> = {
   OTHER: "Other proof of ownership",
 };
 
-export const LAGOS_AREAS = [
-  "Lekki Phase 1",
-  "Ajah",
-  "Victoria Island",
-  "Ikoyi",
-  "Yaba",
-  "Surulere",
-  "Ikeja GRA",
-  "Ikeja",
-  "Magodo",
-  "Gbagada",
-  "Ogba",
-  "Ojodu",
-  "Maryland",
-  "Festac Town",
-  "Ipaja",
-  "Egbeda",
-  "Alimosho",
-  "Isolo",
-  "Apapa",
-  "Ogudu",
-  "Ojota",
-  "Other",
-] as const;
+// --- Fair-price benchmarking -------------------------------------------
+
+export const PROOF_TIERS = ["UNVERIFIED", "SELF_REPORTED", "VERIFIED_TENANT", "DOCUMENTED"] as const;
+export type ProofTier = (typeof PROOF_TIERS)[number];
+
+// Areas are no longer a fixed list — see src/lib/geography.ts for why, and
+// for the per-state suggestions that replaced the old Lagos-only array.
 
 export function formatNaira(amount: number): string {
   return new Intl.NumberFormat("en-NG", {
@@ -114,11 +97,6 @@ export function priceFrequencyLabel(freq: string): string {
       return "";
   }
 }
-
-// --- Fair-price benchmarking -------------------------------------------
-
-export const PROOF_TIERS = ["UNVERIFIED", "SELF_REPORTED", "VERIFIED_TENANT", "DOCUMENTED"] as const;
-export type ProofTier = (typeof PROOF_TIERS)[number];
 
 export const PROOF_TIER_LABELS: Record<ProofTier, string> = {
   UNVERIFIED: "Unverified report",
@@ -169,10 +147,6 @@ export type FeeKey = keyof typeof FEE_LABELS;
 export const FEE_KEYS = Object.keys(FEE_LABELS) as FeeKey[];
 
 /**
- * Agency fee ceiling (percent of annual rent) in the Lagos tenancy reform
- * passed by the State Assembly in December 2026. Used only to tell a user
- * when a quoted agency fee exceeds it — treated as informational, since at
- * the time of writing the bill awaits the Governor's assent and the
- * gazetted text has not been verified. Confirm before citing it as law.
+ * Agency fee ceilings are set per state — see src/lib/tenancy-law.ts. There
+ * is no national cap, so there is deliberately no national constant here.
  */
-export const LAGOS_AGENCY_FEE_CAP_PERCENT = 5;

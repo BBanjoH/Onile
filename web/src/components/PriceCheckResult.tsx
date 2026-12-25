@@ -83,12 +83,15 @@ export default function PriceCheckResult({ result }: { result: Result }) {
         {asking.cautionFee > 0 && (
           <Row label="Cash needed before you move in" value={formatNaira(asking.cashUpfront)} />
         )}
-        {result.agencyFeeOverCap && (
+        {/*
+          Only where that state has a cap we can actually point to. Tenancy
+          law is state-level, so claiming a ceiling where none is known would
+          be inventing law — see src/lib/tenancy-law.ts.
+        */}
+        {result.agencyFeeOverCap && result.tenancyRule.agencyFeeCapPercent !== null && (
           <p className="mt-3 rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">
-            The agency fee here is {result.agencyFeePercent}% of the rent. The Lagos tenancy reform
-            passed by the State Assembly in December 2026 sets a 5% ceiling on agency fees. Confirm
-            the current position before relying on this — at the time of writing the bill awaits the
-            Governor&apos;s assent.
+            The agency fee here is {result.agencyFeePercent}% of the rent, against a{" "}
+            {result.tenancyRule.agencyFeeCapPercent}% ceiling. {result.tenancyRule.note}
           </p>
         )}
       </div>

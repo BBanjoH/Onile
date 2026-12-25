@@ -2,11 +2,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { prisma } from "@/lib/db";
+import { tenancyRuleFor } from "@/lib/tenancy-law";
 import PrintButton from "@/components/PrintButton";
 import {
   CONFIDENCE_LABELS,
   FEE_LABELS,
-  LAGOS_AGENCY_FEE_CAP_PERCENT,
   PRICE_VERDICT_LABELS,
   PROPERTY_TYPE_LABELS,
   formatNaira,
@@ -127,7 +127,7 @@ export default async function RentReportPage({ params }: { params: Promise<{ id:
   const subject = [
     check.bedrooms != null ? (check.bedrooms === 0 ? "Studio" : `${check.bedrooms}-bedroom`) : null,
     PROPERTY_TYPE_LABELS[check.propertyType as PropertyType] ?? check.propertyType,
-    `in ${check.area}`,
+    `in ${check.area}, ${check.state}`,
   ]
     .filter(Boolean)
     .join(" ");
@@ -178,6 +178,7 @@ export default async function RentReportPage({ params }: { params: Promise<{ id:
   const agencyPercent =
     annualRent > 0 && check.agencyFee > 0 ? Math.round((check.agencyFee / annualRent) * 100) : null;
 
+  const rule = tenancyRuleFor(check.state);
   const gap = check.gapPercent ?? 0;
   const gapAmount = check.effectiveAsking - check.benchmarkMedian;
 
@@ -206,6 +207,7 @@ export default async function RentReportPage({ params }: { params: Promise<{ id:
       <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
         {check.reference && <Field label="Property" value={check.reference} />}
         <Field label="Area" value={check.area} />
+        <Field label="State" value={check.state} />
         <Field
           label="Type"
           value={PROPERTY_TYPE_LABELS[check.propertyType as PropertyType] ?? check.propertyType}
@@ -300,16 +302,20 @@ export default async function RentReportPage({ params }: { params: Promise<{ id:
             )}
           </p>
         </div>
-        {agencyPercent !== null && agencyPercent > LAGOS_AGENCY_FEE_CAP_PERCENT && (
-          <p className="mt-3 rounded border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
-            <strong>Separately on the agency fee:</strong> it is {agencyPercent}% of the annual rent.
-            The Lagos tenancy reform passed by the State Assembly in December 2026 sets a{" "}
-            {LAGOS_AGENCY_FEE_CAP_PERCENT}% ceiling on agency fees. At the time this report was
-            generated that bill awaited the Governor&apos;s assent, so this is noted for the
-            reader&apos;s attention and should be checked against the current gazetted law before it
-            is relied upon.
-          </p>
-        )}
+        {/*
+          Shown only where that state has a rule we can point to. Tenancy law
+          is made state by state, so asserting a ceiling in a state that has
+          none would be inventing law — and would discredit the figures on
+          this page that are right.
+        */}
+        {agencyPercent !== null &&
+          rule.agencyFeeCapPercent !== null &&
+          agencyPercent > rule.agencyFeeCapPercent && (
+            <p className="mt-3 rounded border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
+              <strong>Separately on the agency fee:</strong> it is {agencyPercent}% of the annual
+              rent, against a {rule.agencyFeeCapPercent}% ceiling for {check.state}. {rule.note}
+            </p>
+          )}
       </Section>
 
       <Section n={4} title="How this was worked out">

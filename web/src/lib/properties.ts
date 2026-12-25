@@ -5,6 +5,7 @@ import { priceSignalsForListings } from "@/lib/valuation";
 
 export type PropertySearchFilters = {
   q?: string;
+  state?: string;
   area?: string;
   propertyType?: string;
   purpose?: string;
@@ -14,9 +15,10 @@ export type PropertySearchFilters = {
 };
 
 export async function searchProperties(filters: PropertySearchFilters) {
-  const { q, area, propertyType, purpose, minPrice, maxPrice, bedrooms } = filters;
+  const { q, state, area, propertyType, purpose, minPrice, maxPrice, bedrooms } = filters;
 
   const where: Prisma.PropertyWhereInput = { status: "AVAILABLE" };
+  if (state) where.state = state;
   if (area) where.area = { contains: area };
   if (propertyType) where.propertyType = propertyType;
   if (purpose) where.purpose = purpose;

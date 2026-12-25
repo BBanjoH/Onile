@@ -2,10 +2,11 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import StateAreaFields from "@/components/StateAreaFields";
+import { DEFAULT_STATE } from "@/lib/geography";
 import {
   FEE_KEYS,
   FEE_LABELS,
-  LAGOS_AREAS,
   PROPERTY_TYPES,
   PROPERTY_TYPE_LABELS,
   type FeeKey,
@@ -36,6 +37,7 @@ export default function WhatIPaidPage() {
   const { user, loading: loadingUser } = useCurrentUser();
   const now = new Date();
 
+  const [stateName, setStateName] = useState<string>(DEFAULT_STATE);
   const [area, setArea] = useState("Lekki Phase 1");
   const [propertyType, setPropertyType] = useState<PropertyType>("APARTMENT");
   const [bedrooms, setBedrooms] = useState("2");
@@ -61,6 +63,7 @@ export default function WhatIPaidPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          state: stateName,
           area,
           propertyType,
           purpose: "RENT",
@@ -124,14 +127,12 @@ export default function WhatIPaidPage() {
 
       <form onSubmit={handleSubmit} className="space-y-4 rounded-lg border border-gray-200 bg-white p-4">
         <div className="grid gap-4 sm:grid-cols-2">
-          <label className="block">
-            <span className="mb-1 block text-sm font-medium text-gray-700">Area</span>
-            <select value={area} onChange={(e) => setArea(e.target.value)} className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm">
-              {LAGOS_AREAS.map((a) => (
-                <option key={a} value={a}>{a}</option>
-              ))}
-            </select>
-          </label>
+          <StateAreaFields
+            state={stateName}
+            area={area}
+            onStateChange={setStateName}
+            onAreaChange={setArea}
+          />
           <label className="block">
             <span className="mb-1 block text-sm font-medium text-gray-700">Property type</span>
             <select value={propertyType} onChange={(e) => setPropertyType(e.target.value as PropertyType)} className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm">

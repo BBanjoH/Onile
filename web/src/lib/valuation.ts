@@ -1,6 +1,8 @@
 import { prisma } from "@/lib/db";
 import type { ConfidenceLevel, FeeKey, PriceVerdict, ProofTier } from "@/lib/constants";
 import { FEE_KEYS } from "@/lib/constants";
+import { normalizeAreaKey } from "@/lib/geography";
+import { agencyFeeExceedsCap, tenancyRuleFor } from "@/lib/tenancy-law";
 
 /**
  * Fair-price benchmarking.
@@ -178,6 +180,7 @@ function winsorize(items: WeightedValue[]): WeightedValue[] {
 // ---------------------------------------------------------------------
 
 export type BenchmarkQuery = {
+  state: string;
   area: string;
   propertyType: string;
   purpose: string;
@@ -188,7 +191,9 @@ export type BenchmarkQuery = {
 
 type EvidenceRow = {
   id: string;
+  state: string;
   area: string;
+  areaKey: string;
   propertyType: string;
   bedrooms: number | null;
   annualRent: number;
@@ -236,6 +241,9 @@ async function fetchComparables(query: BenchmarkQuery): Promise<EvidenceRow[]> {
   const rows = await prisma.rentEvidence.findMany({
     where: {
       purpose: query.purpose,
+      // State is a hard boundary, applied in the query rather than left to
+      // the match stages, so no future stage can widen past it by accident.
+      state: query.state,
       excludedAt: null,
       AND: [
         // Self-interested entries count only when documented.
@@ -279,13 +287,25 @@ const MATCH_STAGES = [
   { id: "EXACT", label: "same area, same property type, same bedroom count" },
   { id: "AREA_TYPE", label: "same area and property type, bedroom count adjusted" },
   { id: "AREA", label: "same area, other property types adjusted" },
-  { id: "CITY_TYPE", label: "same property type across Lagos, bedroom count adjusted" },
+  // The widest stage stays inside the state. There is no national stage and
+  // there should not be: rents in Lagos say nothing about rents in Gombe, and
+  // a benchmark that crossed state lines to find a number would be worse than
+  // admitting there is no evidence yet.
+  { id: "STATE_TYPE", label: "same property type elsewhere in the state, bedroom count adjusted" },
 ] as const;
 
 export type MatchStage = (typeof MATCH_STAGES)[number]["id"];
 
 function stageMatches(stage: MatchStage, row: EvidenceRow, query: BenchmarkQuery): boolean {
-  const sameArea = row.area.toLowerCase() === query.area.toLowerCase();
+  // Belt and braces: fetchComparables already restricts to one state, but a
+  // caller assembling rows another way (the admin review builder does) must
+  // not be able to slip cross-state evidence past these stages.
+  if (row.state !== query.state) return false;
+
+  // Compared on the normalized key, not the raw string, because area is free
+  // text: "Ikeja G.R.A." and "Ikeja GRA" are one market.
+  const sameArea =
+    (row.areaKey || normalizeAreaKey(row.area)) === normalizeAreaKey(query.area);
   const sameType = row.propertyType === query.propertyType;
   const sameBeds =
     query.bedrooms == null ? row.bedrooms == null : row.bedrooms === query.bedrooms;
@@ -296,7 +316,7 @@ function stageMatches(stage: MatchStage, row: EvidenceRow, query: BenchmarkQuery
       return sameArea && sameType;
     case "AREA":
       return sameArea;
-    case "CITY_TYPE":
+    case "STATE_TYPE":
       return sameType;
   }
 }
@@ -361,15 +381,26 @@ export async function buildBenchmarksBatch(
   queries: BenchmarkQuery[],
 ): Promise<(Benchmark | null)[]> {
   if (!queries.length) return [];
-  const rows = await fetchComparables({ ...queries[0], excludePropertyId: undefined });
-  return queries.map((query) =>
-    computeBenchmark(
+  // One read per distinct state present, rather than one per listing. A page
+  // of search results is usually a single state, so this is normally still a
+  // single query — but a mixed-state page must not be served from one
+  // state's evidence.
+  const byState = new Map<string, EvidenceRow[]>();
+  for (const state of new Set(queries.map((q) => q.state))) {
+    byState.set(
+      state,
+      await fetchComparables({ ...queries[0], state, excludePropertyId: undefined }),
+    );
+  }
+  return queries.map((query) => {
+    const rows = byState.get(query.state) ?? [];
+    return computeBenchmark(
       query.excludePropertyId
         ? rows.filter((r) => r.propertyId !== query.excludePropertyId)
         : rows,
       query,
-    ),
-  );
+    );
+  });
 }
 
 /** The pure part: given candidate evidence, produce a benchmark. */
@@ -389,7 +420,7 @@ export function computeBenchmark(rows: EvidenceRow[], query: BenchmarkQuery): Be
 
     const effectiveSample = items.reduce((sum, i) => sum + i.weight, 0);
     // Below this there is no meaningful central tendency; keep widening.
-    if (effectiveSample < 1 && stage.id !== "CITY_TYPE") continue;
+    if (effectiveSample < 1 && stage.id !== "STATE_TYPE") continue;
 
     const adjusted = winsorize(items);
     const median = weightedPercentile(adjusted, 0.5);
@@ -460,9 +491,15 @@ export type PriceCheckResult = {
   /** Naira difference over a year, on effective cost. */
   gapAmount: number | null;
   verdict: PriceVerdict;
-  /** Set when the quoted agency fee exceeds the Lagos reform's 5% ceiling. */
+  /**
+   * Set only where the state has a fee cap we can point to. Tenancy law is
+   * state-level, so this stays false wherever no rule is known rather than
+   * implying one exists — see src/lib/tenancy-law.ts.
+   */
   agencyFeeOverCap: boolean;
   agencyFeePercent: number | null;
+  /** The cap that was applied, and its legal status, for the UI to quote. */
+  tenancyRule: ReturnType<typeof tenancyRuleFor>;
 };
 
 /**
@@ -470,6 +507,7 @@ export type PriceCheckResult = {
  * paid, both measured as effective first-year cost.
  */
 export async function runPriceCheck(input: {
+  state: string;
   area: string;
   propertyType: string;
   purpose: string;
@@ -483,6 +521,7 @@ export async function runPriceCheck(input: {
   const asking = effectiveFirstYearCost(annualRent, input.fees ?? {});
 
   const benchmark = await buildBenchmark({
+    state: input.state,
     area: input.area,
     propertyType: input.propertyType,
     purpose: input.purpose,
@@ -502,8 +541,9 @@ export async function runPriceCheck(input: {
       gapPercent: null,
       gapAmount: null,
       verdict: "UNKNOWN",
-      agencyFeeOverCap: false,
+      agencyFeeOverCap: agencyFeeExceedsCap(input.state, agencyFeePercent),
       agencyFeePercent,
+      tenancyRule: tenancyRuleFor(input.state),
     };
   }
 
@@ -516,8 +556,9 @@ export async function runPriceCheck(input: {
     gapPercent,
     gapAmount,
     verdict: verdictForGap(gapPercent),
-    agencyFeeOverCap: agencyFeePercent !== null && agencyFeePercent > 5,
+    agencyFeeOverCap: agencyFeeExceedsCap(input.state, agencyFeePercent),
     agencyFeePercent,
+    tenancyRule: tenancyRuleFor(input.state),
   };
 }
 
@@ -535,6 +576,7 @@ export type ListingPriceSignal = {
 
 type ListingSubject = {
   id: string;
+  state: string;
   area: string;
   propertyType: string;
   purpose: string;
@@ -561,6 +603,7 @@ export async function priceSignalsForListings(
 
   const benchmarks = await buildBenchmarksBatch(
     listings.map((l) => ({
+      state: l.state,
       area: l.area,
       propertyType: l.propertyType,
       purpose: l.purpose,
@@ -601,7 +644,7 @@ export async function priceSignalsForListings(
 
 /**
  * A figure above a listing's own benchmark by more than this is worth a
- * human look. Not proof of anything — Lagos has genuinely unusual
+ * human look. Not proof of anything — every market has genuinely unusual
  * tenancies — but it is where a deliberate attempt to drag a benchmark
  * upward would show up.
  */
@@ -609,6 +652,7 @@ const OUTLIER_THRESHOLD_PERCENT = 40;
 
 export type EvidenceReviewItem = {
   id: string;
+  state: string;
   area: string;
   propertyType: string;
   bedrooms: number | null;
@@ -633,7 +677,7 @@ export type EvidenceReviewItem = {
   cohortBasis: string;
   /**
    * Whether the cohort is close enough for a deviation to mean anything. A
-   * two-bedroom flat in Ogba measured against every apartment in Lagos will
+   * two-bedroom flat in Ogba measured against every apartment in the state will
    * look wildly out of line while being entirely ordinary for Ogba, so a
    * loose cohort must never drive a moderation decision.
    */
@@ -700,9 +744,14 @@ export async function buildEvidenceReview(): Promise<EvidenceReview> {
     // that currently count are used, so an excluded figure cannot prop up
     // the baseline another is being judged against.
     const cohort = rows.filter(
-      (other) => other.id !== row.id && countsTowardBenchmark(other) && other.purpose === row.purpose,
+      (other) =>
+        other.id !== row.id &&
+        countsTowardBenchmark(other) &&
+        other.purpose === row.purpose &&
+        other.state === row.state,
     ) as unknown as EvidenceRow[];
     const benchmark = computeBenchmark(cohort, {
+      state: row.state,
       area: row.area,
       propertyType: row.propertyType,
       purpose: row.purpose,
@@ -711,6 +760,7 @@ export async function buildEvidenceReview(): Promise<EvidenceReview> {
 
     return {
       id: row.id,
+      state: row.state,
       area: row.area,
       propertyType: row.propertyType,
       bedrooms: row.bedrooms,
@@ -798,6 +848,7 @@ export { OUTLIER_THRESHOLD_PERCENT };
  */
 export function priceCheckRecord(
   input: {
+    state: string;
     area: string;
     propertyType: string;
     purpose: string;
@@ -812,7 +863,9 @@ export function priceCheckRecord(
   return {
     propertyId: meta.propertyId ?? null,
     reference: meta.reference ?? "",
+    state: input.state,
     area: input.area,
+    areaKey: normalizeAreaKey(input.area),
     propertyType: input.propertyType,
     purpose: input.purpose,
     bedrooms: input.bedrooms ?? null,

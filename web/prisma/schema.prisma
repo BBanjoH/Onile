@@ -216,7 +216,16 @@ model RentEvidence {
   property   Property? @relation(fields: [propertyId], references: [id], onDelete: SetNull)
 
   area         String
+  // The area name reduced to a comparison key (see normalizeAreaKey in
+  // src/lib/geography.ts). Area is free text, so "Lekki Phase 1" and
+  // "lekki phase1" arrive as different strings for one market; every
+  // comparable lookup reads this, never `area`.
+  areaKey      String @default("")
   city         String @default("Lagos")
+  // Tenancy law, and the markets themselves, are state-level. Area names
+  // repeat across states — Sabon Gari, Tudun Wada and GRA all exist in
+  // several — so a benchmark that ignored state would price a flat in one
+  // state off evidence from another.
   state        String @default("Lagos")
   propertyType String
   purpose      String @default("RENT")
@@ -264,7 +273,7 @@ model RentEvidence {
 
   createdAt DateTime @default(now())
 
-  @@index([area, propertyType, purpose])
+  @@index([state, areaKey, propertyType, purpose])
   @@index([startedYear])
   @@index([submittedById])
 }
@@ -289,6 +298,8 @@ model PriceCheck {
   property   Property? @relation(fields: [propertyId], references: [id], onDelete: SetNull)
 
   area         String
+  areaKey      String @default("")
+  state        String @default("Lagos")
   propertyType String
   purpose      String
   bedrooms     Int?
@@ -322,7 +333,7 @@ model PriceCheck {
 
   // How the comparable set was arrived at, so the report can state its own
   // basis instead of asking the reader to trust it.
-  // EXACT | AREA_TYPE | AREA | CITY_TYPE
+  // EXACT | AREA_TYPE | AREA | STATE_TYPE
   matchStage      String @default("")
   matchLabel      String @default("")
   documentedShare Int    @default(0)
@@ -331,6 +342,6 @@ model PriceCheck {
   requestedById String?
   createdAt     DateTime @default(now())
 
-  @@index([area, propertyType])
+  @@index([state, areaKey, propertyType])
   @@index([createdAt])
 }

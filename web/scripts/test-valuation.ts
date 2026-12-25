@@ -23,6 +23,8 @@ import {
   buildBenchmark,
 } from "@/lib/valuation";
 import { prisma } from "@/lib/db";
+import { normalizeAreaKey, sameMarket } from "@/lib/geography";
+import { tenancyRuleFor } from "@/lib/tenancy-law";
 import { formatNaira } from "@/lib/constants";
 
 let fails = 0;
@@ -103,6 +105,7 @@ check("monthly normalizes to yearly", normalizeToAnnual(250_000, "MONTHLY"), 3_0
 
   // 1. The seeded Lekki listing: 3.5m ask with typical agent-era fees.
   const lekki = await runPriceCheck({
+    state: "Lagos",
     area: "Lekki Phase 1", propertyType: "APARTMENT", purpose: "RENT", bedrooms: 2,
     price: 3_500_000, priceFrequency: "YEARLY",
     fees: { agencyFee: 350_000, agreementFee: 350_000 },
@@ -114,7 +117,7 @@ check("monthly normalizes to yearly", normalizeToAnnual(250_000, "MONTHLY"), 3_0
 
   // 2. ANTI-GAMING: the seeded 4.1m self-interested landlord entry and the
   // 5.0m excluded entry must not have moved the median.
-  const bench = await buildBenchmark({ area: "Lekki Phase 1", propertyType: "APARTMENT", purpose: "RENT", bedrooms: 2 });
+  const bench = await buildBenchmark({ state: "Lagos", area: "Lekki Phase 1", propertyType: "APARTMENT", purpose: "RENT", bedrooms: 2 });
   console.log(`\n── anti-gaming check\n   median with poison attempts present: ${formatNaira(bench!.median)}`);
   expect("landlord's own 4.1m claim excluded from the median", bench!.median < 3_600_000);
   const poisoned = await prisma.rentEvidence.findMany({
@@ -126,6 +129,7 @@ check("monthly normalizes to yearly", normalizeToAnnual(250_000, "MONTHLY"), 3_0
 
   // 3. A fairly-priced let in the same area should read FAIR.
   const fair = await runPriceCheck({
+    state: "Lagos",
     area: "Lekki Phase 1", propertyType: "APARTMENT", purpose: "RENT", bedrooms: 2,
     price: 2_800_000, priceFrequency: "YEARLY", fees: { agreementFee: 140_000 },
   });
@@ -135,6 +139,7 @@ check("monthly normalizes to yearly", normalizeToAnnual(250_000, "MONTHLY"), 3_0
   // 4. Widening: a 4-bed in Lekki has no exact comps, so it must widen and
   // visibly lose confidence rather than quietly guess.
   const widened = await runPriceCheck({
+    state: "Lagos",
     area: "Lekki Phase 1", propertyType: "APARTMENT", purpose: "RENT", bedrooms: 4,
     price: 9_000_000, priceFrequency: "YEARLY",
   });
@@ -144,6 +149,7 @@ check("monthly normalizes to yearly", normalizeToAnnual(250_000, "MONTHLY"), 3_0
 
   // 5. No data at all -> refuses to invent a number.
   const unknown = await runPriceCheck({
+    state: "Lagos",
     area: "Epe", propertyType: "LAND", purpose: "SALE", bedrooms: null,
     price: 15_000_000, priceFrequency: "ONE_TIME",
   });
@@ -153,9 +159,9 @@ check("monthly normalizes to yearly", normalizeToAnnual(250_000, "MONTHLY"), 3_0
   // 6. REGRESSION: excluding a listing's own evidence must not also discard
   // every row whose propertyId is null. `NOT: { propertyId: id }` compiles to
   // SQL that drops null rows silently, which hid most of the dataset.
-  const withoutExclusion = await buildBenchmark({ area: "Lekki Phase 1", propertyType: "APARTMENT", purpose: "RENT", bedrooms: 2 });
+  const withoutExclusion = await buildBenchmark({ state: "Lagos", area: "Lekki Phase 1", propertyType: "APARTMENT", purpose: "RENT", bedrooms: 2 });
   const lekkiProp = await prisma.property.findFirst({ where: { area: "Lekki Phase 1" }, select: { id: true } });
-  const withExclusion = await buildBenchmark({ area: "Lekki Phase 1", propertyType: "APARTMENT", purpose: "RENT", bedrooms: 2, excludePropertyId: lekkiProp!.id });
+  const withExclusion = await buildBenchmark({ state: "Lagos", area: "Lekki Phase 1", propertyType: "APARTMENT", purpose: "RENT", bedrooms: 2, excludePropertyId: lekkiProp!.id });
   console.log(`\n── regression: null-propertyId evidence survives exclusion`);
   console.log(`   without exclusion: n=${withoutExclusion!.sampleSize}, stage=${withoutExclusion!.matchStage}`);
   console.log(`   with exclusion   : n=${withExclusion!.sampleSize}, stage=${withExclusion!.matchStage}`);
@@ -164,6 +170,7 @@ check("monthly normalizes to yearly", normalizeToAnnual(250_000, "MONTHLY"), 3_0
 
   // 7. Monthly quote normalizes to annual before comparing.
   const monthly = await runPriceCheck({
+    state: "Lagos",
     area: "Yaba", propertyType: "SELF_CONTAIN", purpose: "RENT", bedrooms: 1,
     price: 75_000, priceFrequency: "MONTHLY",
   });
@@ -172,6 +179,76 @@ check("monthly normalizes to yearly", normalizeToAnnual(250_000, "MONTHLY"), 3_0
   expect("inflated monthly quote flagged", ["ABOVE_MARKET", "HEAVILY_INFLATED"].includes(monthly.verdict));
 
   
+  // ── State isolation ───────────────────────────────────────────────────
+  //
+  // The single most important property once this is national. Area names
+  // repeat across states — Sabon Gari exists in Kano, Taraba, Zamfara and
+  // more, GRA in nearly every state capital — and those are completely
+  // different markets. A benchmark that crossed state lines would quietly
+  // price a flat in one state off another's evidence, which is worse than
+  // having no benchmark at all.
+  console.log("\n── state isolation");
+
+  const kano = await buildBenchmark({ state: "Kano", area: "Sabon Gari", propertyType: "APARTMENT", purpose: "RENT", bedrooms: 2 });
+  const taraba = await buildBenchmark({ state: "Taraba", area: "Sabon Gari", propertyType: "APARTMENT", purpose: "RENT", bedrooms: 2 });
+  console.log(`   Kano   Sabon Gari: ${kano ? formatNaira(kano.median) : "none"} (n=${kano?.sampleSize ?? 0}, ${kano?.matchStage})`);
+  console.log(`   Taraba Sabon Gari: ${taraba ? formatNaira(taraba.median) : "none"} (n=${taraba?.sampleSize ?? 0}, ${taraba?.matchStage})`);
+  expect("both states produce their own benchmark", kano !== null && taraba !== null);
+  expect("same area name in two states gives different medians", kano!.median !== taraba!.median);
+  expect("Kano is not dragged down by Taraba's cheaper market", kano!.median > taraba!.median);
+  // Neither may have absorbed the other's rows.
+  const kanoRows = await prisma.rentEvidence.count({ where: { state: "Kano", areaKey: normalizeAreaKey("Sabon Gari") } });
+  const tarabaRows = await prisma.rentEvidence.count({ where: { state: "Taraba", areaKey: normalizeAreaKey("Sabon Gari") } });
+  expect("Kano benchmark uses only Kano rows", kano!.sampleSize <= kanoRows);
+  expect("Taraba benchmark uses only Taraba rows", taraba!.sampleSize <= tarabaRows);
+
+  // The widest fallback must still stop at the state border.
+  const noSuchArea = await buildBenchmark({ state: "Kano", area: "Nowhere At All", propertyType: "APARTMENT", purpose: "RENT", bedrooms: 2 });
+  console.log(`   Kano, unknown area -> ${noSuchArea ? `${formatNaira(noSuchArea.median)} via ${noSuchArea.matchStage}` : "none"}`);
+  expect("widest fallback is state-scoped, never national", noSuchArea === null || noSuchArea.matchStage === "STATE_TYPE");
+  if (noSuchArea) {
+    const kanoApartments = await prisma.rentEvidence.count({ where: { state: "Kano", propertyType: "APARTMENT", excludedAt: null } });
+    expect("state fallback draws only on that state's rows", noSuchArea.sampleSize <= kanoApartments);
+  }
+
+  // A state with no evidence at all must say so rather than borrow.
+  const empty = await buildBenchmark({ state: "Bayelsa", area: "Ekeki", propertyType: "APARTMENT", purpose: "RENT", bedrooms: 2 });
+  console.log(`   Bayelsa (no evidence) -> ${empty ? "BORROWED FROM ELSEWHERE" : "none, correctly"}`);
+  expect("a state with no evidence returns no benchmark", empty === null);
+
+  // Area keys normalize, so free-text spelling variants still match.
+  check("area key normalization", [
+    normalizeAreaKey("Lekki Phase 1"),
+    normalizeAreaKey("lekki  phase1"),
+    normalizeAreaKey("Ikeja G.R.A."),
+  ], ["lekkiphase1", "lekkiphase1", "ikejagra"]);
+  check("Ikeja and Ikeja GRA stay distinct markets",
+    normalizeAreaKey("Ikeja") === normalizeAreaKey("Ikeja GRA"), false);
+  check("same area name in different states is not the same market",
+    sameMarket({ state: "Kano", area: "Sabon Gari" }, { state: "Taraba", area: "Sabon Gari" }), false);
+
+  // ── Tenancy law ───────────────────────────────────────────────────────
+  //
+  // There is no national agency-fee cap. Claiming one in a state that has
+  // none would be inventing law.
+  console.log("\n── tenancy law");
+  const lagosRule = tenancyRuleFor("Lagos");
+  const kanoRule = tenancyRuleFor("Kano");
+  console.log(`   Lagos: cap ${lagosRule.agencyFeeCapPercent}%, status ${lagosRule.status}`);
+  console.log(`   Kano:  cap ${kanoRule.agencyFeeCapPercent}, status ${kanoRule.status}`);
+  expect("Lagos cap is present but not claimed to be in force", lagosRule.agencyFeeCapPercent === 5 && lagosRule.status === "AWAITING_ASSENT");
+  expect("a state with no researched rule claims no cap", kanoRule.agencyFeeCapPercent === null && kanoRule.status === "NONE_KNOWN");
+  const kanoCheck = await runPriceCheck({
+    state: "Kano", area: "Sabon Gari", propertyType: "APARTMENT", purpose: "RENT", bedrooms: 2,
+    price: 700_000, priceFrequency: "YEARLY", fees: { agencyFee: 140_000 },
+  });
+  expect("a 20% agency fee in Kano raises no cap warning, because no cap is known", kanoCheck.agencyFeeOverCap === false);
+  const lagosCheck = await runPriceCheck({
+    state: "Lagos", area: "Lekki Phase 1", propertyType: "APARTMENT", purpose: "RENT", bedrooms: 2,
+    price: 3_000_000, priceFrequency: "YEARLY", fees: { agencyFee: 300_000 },
+  });
+  expect("the same 10% fee in Lagos does raise one", lagosCheck.agencyFeeOverCap === true);
+
   // ── Report snapshot ───────────────────────────────────────────────────
   //
   // A Fair Rent Report renders only from the PriceCheck row written when the
@@ -184,6 +261,7 @@ check("monthly normalizes to yearly", normalizeToAnnual(250_000, "MONTHLY"), 3_0
   // so this checks the application's real code path rather than whatever a
   // previous run happened to leave in the database.
   const snapshotInput = {
+    state: "Lagos",
     area: "Lekki Phase 1",
     propertyType: "APARTMENT",
     purpose: "RENT",

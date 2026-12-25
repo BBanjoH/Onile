@@ -24,6 +24,7 @@ export default async function PropertyDetailPage({ params }: { params: Promise<{
   // headline rent. The listing's own evidence is excluded so a property is
   // never benchmarked against itself.
   const priceCheck = await runPriceCheck({
+    state: property.state,
     area: property.area,
     propertyType: property.propertyType,
     purpose: property.purpose,

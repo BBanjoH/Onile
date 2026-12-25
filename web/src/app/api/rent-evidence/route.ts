@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { createRentEvidenceSchema } from "@/lib/validation";
 import { normalizeToAnnual } from "@/lib/valuation";
+import { normalizeAreaKey } from "@/lib/geography";
 
 /**
  * Submit what was actually paid.
@@ -55,7 +56,8 @@ export async function POST(req: NextRequest) {
       ...(propertyId
         ? { propertyId }
         : {
-            area: data.area,
+            state: data.state,
+            areaKey: normalizeAreaKey(data.area),
             propertyType: data.propertyType,
             startedYear: data.startedYear,
             startedMonth: data.startedMonth,
@@ -85,6 +87,7 @@ export async function POST(req: NextRequest) {
   const evidence = await prisma.rentEvidence.create({
     data: {
       ...data,
+      areaKey: normalizeAreaKey(data.area),
       propertyId: propertyId ?? null,
       annualRent: normalizeToAnnual(price, priceFrequency),
       agencyFee: fees.agencyFee,

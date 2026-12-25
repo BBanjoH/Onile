@@ -40,7 +40,8 @@ mobile/   Expo React Native app — a wrapper that builds into a real,
 - **Fair-price check** that counters inflated asking prices. Nigeria has no
   public registry of achieved prices, so every other "AI valuation" tool is
   trained on listing portal asking prices — which are the inflation itself.
-  Onile benchmarks a quote against what tenants report *actually paying*,
+  Onile benchmarks a quote against what tenants report *actually paying* in
+  that same state and area,
   compares on true first-year cost (rent **plus** agency, agreement and legal
   fees, where the real markup hides), and says "not enough data" rather than
   inventing a number. Public at `/price-check` for any Lagos property, listed

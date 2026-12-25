@@ -89,7 +89,7 @@ separately, as cash needed up front.
 
 Where it shows up:
 
-- `/price-check` — public, no login. Works for any property in Lagos,
+- `/price-check` — public, no login. Works for any property in Nigeria,
   listed here or not; the tenant holding an agent's quote for an unlisted
   flat is the main user.
 - `/what-i-paid` — contribute an achieved price. Login required, one report
@@ -136,6 +136,44 @@ Three things about it are deliberate:
 Print styling lives in `src/app/globals.css` under `@media print`: site
 chrome is dropped, A4 margins are set, and backgrounds are forced to print so
 the finding does not come out white-on-white.
+
+### Working nationally
+
+Onile covers all 36 states and the FCT. Three things make that more than a
+longer dropdown:
+
+**State is a hard boundary on every benchmark.** Area names repeat across
+Nigeria — Sabon Gari exists in Kano, Taraba and Zamfara; GRA in nearly every
+state capital; Tudun Wada in several — and those are entirely different
+markets. Comparables are filtered by state in the query *and* re-checked in
+`stageMatches`, so no future match stage can widen past a state border by
+accident. The widest fallback is `STATE_TYPE`, same property type elsewhere
+in the same state. There is deliberately **no national stage**: Lagos rents
+say nothing about Gombe rents, and a benchmark that crossed state lines to
+find a number would be worse than admitting there is no evidence yet.
+`npm run test:valuation` asserts this against a seeded Kano/Taraba
+"Sabon Gari" collision.
+
+**Area is free text with per-state suggestions, not a fixed list.** No closed
+list of Nigerian neighbourhoods is both complete and honest. Shipping one
+would mean inventing place names, or forcing a tenant in an unlisted town to
+pick "Other" — which destroys the comparability the benchmark runs on. The
+suggestion lists in `src/lib/geography.ts` are a starting point, denser where
+the property market is denser, and are expected to be corrected by people who
+live in those places. Matching is on a normalized key
+(`normalizeAreaKey`), so "Lekki Phase 1", "lekki phase1" and "Ikeja G.R.A."
+land where they should. Known gap: word order is not normalized, so
+"Phase 1 Lekki" will not match "Lekki Phase 1" — a synonym table is the next
+step once real entries show which variants people type.
+
+**Tenancy law is per state, and silence is the default.** Tenancy is
+legislated state by state, so there is no national agency-fee cap.
+`src/lib/tenancy-law.ts` holds only states whose rules someone has actually
+checked; everywhere else returns "nothing known" and the UI says nothing
+about the law. Telling a tenant in Kano that their agent breached a Lagos
+ceiling would be inventing law, and would discredit every other figure on the
+page. Lagos is currently the only entry, and is marked `AWAITING_ASSENT`
+rather than in force.
 
 ### Keeping the dataset honest
 

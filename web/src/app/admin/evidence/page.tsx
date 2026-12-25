@@ -73,7 +73,7 @@ function EvidenceCard({ item }: { item: EvidenceReviewItem }) {
   const subject = [
     item.bedrooms == null ? null : item.bedrooms === 0 ? "Studio" : `${item.bedrooms}-bed`,
     PROPERTY_TYPE_LABELS[item.propertyType as PropertyType] ?? item.propertyType,
-    `· ${item.area}`,
+    `· ${item.area}, ${item.state}`,
   ]
     .filter(Boolean)
     .join(" ");
@@ -188,8 +188,8 @@ export default async function AdminEvidencePage() {
         <p className="mt-1 text-sm text-gray-600">
           Every fair-price check and every Fair Rent Report rests on these reports, so what is
           excluded matters as much as what is kept. A rent figure cannot be judged on its own, so
-          each one below is scored against the median of its own area and property type, worked out
-          without that report, and the queue leads with whatever needs a decision.
+          each one below is scored against the median of its own state, area and property type, worked
+          out without that report, and the queue leads with whatever needs a decision.
         </p>
         <dl className="mt-3 grid grid-cols-3 gap-4 border-t border-gray-100 pt-3 text-sm">
           <div>
@@ -216,7 +216,7 @@ export default async function AdminEvidencePage() {
 
       <Queue
         title={`Outliers currently counting (${OUTLIER_THRESHOLD_PERCENT}%+ from their cohort)`}
-        blurb="These are affecting live benchmarks and sit far from comparable reports. Lagos does contain genuinely unusual tenancies, so this is not proof of anything — but a deliberate attempt to drag a benchmark upward would appear here. Exclude only with a reason."
+        blurb="These are affecting live benchmarks and sit far from comparable reports in the same state. Every market contains genuinely unusual tenancies, so this is not proof of anything — but a deliberate attempt to drag a benchmark upward would appear here. Exclude only with a reason."
         items={review.outliers}
         empty="No report currently counting sits far from its comparables."
       />

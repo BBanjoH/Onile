@@ -9,6 +9,7 @@ import {
   RELATIONSHIP_TYPES,
   DOC_TYPES,
 } from "@/lib/constants";
+import { NIGERIAN_STATES } from "@/lib/geography";
 
 const phoneSchema = z
   .string()
@@ -37,6 +38,7 @@ export const createPropertySchema = z
     price: z.number().int().positive().max(10_000_000_000),
     priceFrequency: z.enum(PRICE_FREQUENCIES),
     address: z.string().trim().min(5).max(300),
+    state: z.enum(NIGERIAN_STATES).default("Lagos"),
     area: z.string().trim().min(2).max(100),
     bedrooms: z.number().int().min(0).max(50).optional(),
     bathrooms: z.number().int().min(0).max(50).optional(),
@@ -95,6 +97,7 @@ export const createReviewSchema = z
 
 export const searchPropertiesSchema = z.object({
   q: z.string().trim().max(200).optional(),
+  state: z.string().trim().max(60).optional(),
   area: z.string().trim().max(100).optional(),
   propertyType: z.enum(PROPERTY_TYPES).optional(),
   purpose: z.enum(PURPOSES).optional(),
@@ -158,6 +161,10 @@ export const priceCheckSchema = z.object({
   // because it is a label, not a description, and it appears on a page
   // anyone holding the link can open.
   reference: z.string().trim().max(120).default(""),
+  state: z.enum(NIGERIAN_STATES),
+  // Free text, because no closed list of Nigerian neighbourhoods is both
+  // complete and honest — see src/lib/geography.ts. Matching is done on a
+  // normalized key within the state.
   area: z.string().trim().min(2).max(100),
   propertyType: z.enum(PROPERTY_TYPES),
   purpose: z.enum(PURPOSES).default("RENT"),
@@ -177,6 +184,7 @@ export const priceCheckSchema = z.object({
 export const createRentEvidenceSchema = z
   .object({
     propertyId: z.string().trim().min(1).optional(),
+    state: z.enum(NIGERIAN_STATES),
     area: z.string().trim().min(2).max(100),
     propertyType: z.enum(PROPERTY_TYPES),
     purpose: z.enum(PURPOSES).default("RENT"),

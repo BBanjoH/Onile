@@ -3,10 +3,11 @@
 import { useState } from "react";
 import Link from "next/link";
 import PriceCheckResult from "@/components/PriceCheckResult";
+import StateAreaFields from "@/components/StateAreaFields";
+import { DEFAULT_STATE } from "@/lib/geography";
 import {
   FEE_KEYS,
   FEE_LABELS,
-  LAGOS_AREAS,
   PROPERTY_TYPES,
   PROPERTY_TYPE_LABELS,
   formatNaira,
@@ -30,6 +31,7 @@ function toNumber(value: string): number {
 }
 
 export default function PriceCheckPage() {
+  const [stateName, setStateName] = useState<string>(DEFAULT_STATE);
   const [area, setArea] = useState("Lekki Phase 1");
   const [propertyType, setPropertyType] = useState<PropertyType>("APARTMENT");
   const [purpose, setPurpose] = useState("RENT");
@@ -64,6 +66,7 @@ export default function PriceCheckPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          state: stateName,
           area,
           propertyType,
           purpose,
@@ -90,8 +93,8 @@ export default function PriceCheckPage() {
       <header className="space-y-2">
         <h1 className="text-2xl font-bold text-gray-900">Is this rent fair?</h1>
         <p className="text-gray-600">
-          Enter what a landlord or agent is asking you for — any property, anywhere in Lagos, whether
-          or not it is listed on Onile. We compare it against what tenants report{" "}
+          Enter what a landlord or agent is asking you for — any property, anywhere in
+          Nigeria, whether or not it is listed on Onile. We compare it against what tenants report{" "}
           <strong>actually paying</strong> nearby, not against other asking prices.
         </p>
         <p className="text-sm text-gray-500">
@@ -102,20 +105,12 @@ export default function PriceCheckPage() {
 
       <form onSubmit={handleSubmit} className="space-y-4 rounded-lg border border-gray-200 bg-white p-4">
         <div className="grid gap-4 sm:grid-cols-2">
-          <label className="block">
-            <span className="mb-1 block text-sm font-medium text-gray-700">Area</span>
-            <select
-              value={area}
-              onChange={(e) => setArea(e.target.value)}
-              className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-            >
-              {LAGOS_AREAS.map((a) => (
-                <option key={a} value={a}>
-                  {a}
-                </option>
-              ))}
-            </select>
-          </label>
+          <StateAreaFields
+            state={stateName}
+            area={area}
+            onStateChange={setStateName}
+            onAreaChange={setArea}
+          />
 
           <label className="block">
             <span className="mb-1 block text-sm font-medium text-gray-700">Property type</span>
@@ -295,11 +290,11 @@ export default function PriceCheckPage() {
           )}
 
           <div className="rounded-lg border border-brand-100 bg-brand-50 p-4">
-            <h3 className="font-semibold text-brand-700">Have you rented in Lagos before?</h3>
+            <h3 className="font-semibold text-brand-700">Have you rented before?</h3>
             <p className="mt-1 text-sm text-gray-700">
               Every honest check above runs on what past tenants were willing to share. Adding what
-              you actually paid — and the fees you were charged — is what makes the next person&apos;s
-              answer possible.
+              you actually paid — and the fees you were charged — is what makes the next
+              person&apos;s answer possible, in your area.
             </p>
             <Link
               href="/what-i-paid"
