@@ -361,6 +361,132 @@ async function main() {
     }
   }
 
+
+  // --- Achieved-price evidence ----------------------------------------
+  //
+  // The dataset the fair-price benchmark is built from: what people report
+  // actually paying, as opposed to what landlords ask. Seeded so the gap is
+  // visible on day one — e.g. the Lekki Phase 1 two-bedroom listing above
+  // asks 3.5m/year, while the achieved evidence for that area and type
+  // clusters well below it once fees are counted on both sides.
+
+  const evidenceTenants = [];
+  for (const [i, name] of [
+    "Ngozi Eze",
+    "Seyi Balogun",
+    "Aisha Mohammed",
+    "Chidi Okafor",
+    "Tolu Ayinde",
+    "Hauwa Bello",
+  ].entries()) {
+    evidenceTenants.push(
+      await prisma.user.upsert({
+        where: { email: `tenant${i + 3}@example.com` },
+        update: {},
+        create: {
+          name,
+          email: `tenant${i + 3}@example.com`,
+          phone: `23480123460${i + 10}`,
+          passwordHash,
+          role: "TENANT",
+        },
+      }),
+    );
+  }
+  const evidenceSubmitters = [tenant1, tenant2, ...evidenceTenants];
+
+  const thisYear = new Date().getFullYear();
+  type EvidenceSeed = {
+    area: string;
+    propertyType: string;
+    bedrooms: number | null;
+    annualRent: number;
+    agencyFee?: number;
+    agreementFee?: number;
+    cautionFee?: number;
+    serviceCharge?: number;
+    yearsAgo: number;
+    proofTier: string;
+    propertyIndex?: number;
+    bySelfInterested?: boolean;
+    excludedReason?: string;
+  };
+
+  const evidenceData: EvidenceSeed[] = [
+    // Lekki Phase 1, 2-bed flats — enough evidence to reach high confidence,
+    // and the comparison set for the 3.5m listing seeded above.
+    { area: "Lekki Phase 1", propertyType: "APARTMENT", bedrooms: 2, annualRent: 2_800_000, agencyFee: 280_000, agreementFee: 280_000, cautionFee: 300_000, yearsAgo: 0, proofTier: "DOCUMENTED" },
+    { area: "Lekki Phase 1", propertyType: "APARTMENT", bedrooms: 2, annualRent: 2_600_000, agencyFee: 260_000, agreementFee: 260_000, yearsAgo: 0, proofTier: "VERIFIED_TENANT", propertyIndex: 0 },
+    { area: "Lekki Phase 1", propertyType: "APARTMENT", bedrooms: 2, annualRent: 3_000_000, agencyFee: 150_000, agreementFee: 300_000, serviceCharge: 200_000, yearsAgo: 0, proofTier: "DOCUMENTED" },
+    { area: "Lekki Phase 1", propertyType: "APARTMENT", bedrooms: 2, annualRent: 2_750_000, agreementFee: 137_500, yearsAgo: 1, proofTier: "VERIFIED_TENANT" },
+    { area: "Lekki Phase 1", propertyType: "APARTMENT", bedrooms: 2, annualRent: 2_500_000, agencyFee: 250_000, yearsAgo: 1, proofTier: "SELF_REPORTED" },
+    { area: "Lekki Phase 1", propertyType: "APARTMENT", bedrooms: 3, annualRent: 4_200_000, agencyFee: 420_000, agreementFee: 420_000, yearsAgo: 0, proofTier: "DOCUMENTED" },
+    // A landlord reporting a high figure on their own listing: recorded,
+    // but kept out of the median because it is undocumented and
+    // self-interested. Demonstrates the anti-gaming rule.
+    { area: "Lekki Phase 1", propertyType: "APARTMENT", bedrooms: 2, annualRent: 4_100_000, yearsAgo: 0, proofTier: "SELF_REPORTED", propertyIndex: 0, bySelfInterested: true },
+    // An entry an admin has excluded, so the moderation trail is visible.
+    { area: "Lekki Phase 1", propertyType: "APARTMENT", bedrooms: 2, annualRent: 5_000_000, yearsAgo: 0, proofTier: "UNVERIFIED", excludedReason: "Figure contradicted by two receipts for the same building" },
+
+    { area: "Yaba", propertyType: "SELF_CONTAIN", bedrooms: 1, annualRent: 480_000, agencyFee: 48_000, agreementFee: 48_000, yearsAgo: 0, proofTier: "VERIFIED_TENANT" },
+    { area: "Yaba", propertyType: "SELF_CONTAIN", bedrooms: 1, annualRent: 520_000, agreementFee: 52_000, yearsAgo: 0, proofTier: "DOCUMENTED" },
+    { area: "Yaba", propertyType: "SELF_CONTAIN", bedrooms: 1, annualRent: 450_000, agencyFee: 45_000, yearsAgo: 1, proofTier: "SELF_REPORTED" },
+
+    { area: "Magodo", propertyType: "DUPLEX", bedrooms: 3, annualRent: 5_500_000, agencyFee: 550_000, agreementFee: 550_000, serviceCharge: 250_000, yearsAgo: 0, proofTier: "DOCUMENTED" },
+    { area: "Magodo", propertyType: "DUPLEX", bedrooms: 3, annualRent: 6_000_000, agreementFee: 300_000, yearsAgo: 1, proofTier: "VERIFIED_TENANT" },
+
+    { area: "Surulere", propertyType: "APARTMENT", bedrooms: 2, annualRent: 1_400_000, agencyFee: 140_000, agreementFee: 140_000, yearsAgo: 0, proofTier: "VERIFIED_TENANT" },
+    { area: "Surulere", propertyType: "APARTMENT", bedrooms: 2, annualRent: 1_250_000, agencyFee: 125_000, yearsAgo: 0, proofTier: "SELF_REPORTED" },
+    { area: "Surulere", propertyType: "MINI_FLAT", bedrooms: 1, annualRent: 850_000, agencyFee: 85_000, yearsAgo: 1, proofTier: "SELF_REPORTED" },
+
+    { area: "Ogba", propertyType: "APARTMENT", bedrooms: 2, annualRent: 1_200_000, agencyFee: 120_000, agreementFee: 120_000, yearsAgo: 0, proofTier: "DOCUMENTED" },
+    { area: "Ogba", propertyType: "APARTMENT", bedrooms: 2, annualRent: 1_350_000, yearsAgo: 2, proofTier: "VERIFIED_TENANT" },
+
+    { area: "Ajah", propertyType: "APARTMENT", bedrooms: 2, annualRent: 1_600_000, agencyFee: 160_000, agreementFee: 160_000, yearsAgo: 0, proofTier: "SELF_REPORTED" },
+    { area: "Gbagada", propertyType: "APARTMENT", bedrooms: 3, annualRent: 2_400_000, agencyFee: 240_000, yearsAgo: 0, proofTier: "VERIFIED_TENANT" },
+    { area: "Ikeja GRA", propertyType: "APARTMENT", bedrooms: 3, annualRent: 4_500_000, agencyFee: 450_000, agreementFee: 450_000, yearsAgo: 0, proofTier: "DOCUMENTED" },
+  ];
+
+  for (const [i, e] of evidenceData.entries()) {
+    const submitter = evidenceSubmitters[i % evidenceSubmitters.length];
+    const startedYear = thisYear - e.yearsAgo;
+    const startedMonth = ((i * 5) % 12) + 1;
+    const existing = await prisma.rentEvidence.findFirst({
+      where: {
+        submittedById: submitter.id,
+        area: e.area,
+        propertyType: e.propertyType,
+        startedYear,
+        startedMonth,
+      },
+    });
+    if (existing) continue;
+    await prisma.rentEvidence.create({
+      data: {
+        area: e.area,
+        propertyType: e.propertyType,
+        purpose: "RENT",
+        bedrooms: e.bedrooms,
+        annualRent: e.annualRent,
+        agencyFee: e.agencyFee ?? 0,
+        agreementFee: e.agreementFee ?? 0,
+        cautionFee: e.cautionFee ?? 0,
+        serviceCharge: e.serviceCharge ?? 0,
+        startedYear,
+        startedMonth,
+        proofTier: e.proofTier,
+        proofUrl: e.proofTier === "DOCUMENTED" ? "https://example.com/receipts/tenancy-receipt.pdf" : "",
+        bySelfInterested: e.bySelfInterested ?? false,
+        submittedById: e.bySelfInterested
+          ? properties[e.propertyIndex ?? 0].landlordId
+          : submitter.id,
+        propertyId: e.propertyIndex !== undefined ? properties[e.propertyIndex].id : null,
+        excludedAt: e.excludedReason ? new Date() : null,
+        excludedReason: e.excludedReason ?? "",
+      },
+    });
+  }
+
   console.log("Seed complete.");
   console.log("Demo accounts (password: password123):");
   console.log("  Landlord:  tunde.owner@example.com");
@@ -370,6 +496,7 @@ async function main() {
   console.log("  Tenant:    bisi.tenant@example.com");
   console.log("  Tenant:    femi.tenant@example.com");
   console.log("  Admin:     admin@onile.app (Trust & Safety dashboard at /admin)");
+  console.log(`Achieved-rent evidence rows: ${await prisma.rentEvidence.count()}`);
 }
 
 main()

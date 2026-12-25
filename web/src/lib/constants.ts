@@ -114,3 +114,65 @@ export function priceFrequencyLabel(freq: string): string {
       return "";
   }
 }
+
+// --- Fair-price benchmarking -------------------------------------------
+
+export const PROOF_TIERS = ["UNVERIFIED", "SELF_REPORTED", "VERIFIED_TENANT", "DOCUMENTED"] as const;
+export type ProofTier = (typeof PROOF_TIERS)[number];
+
+export const PROOF_TIER_LABELS: Record<ProofTier, string> = {
+  UNVERIFIED: "Unverified report",
+  SELF_REPORTED: "Reported by a logged-in user",
+  VERIFIED_TENANT: "Reported by a confirmed past tenant",
+  DOCUMENTED: "Backed by a receipt or tenancy agreement",
+};
+
+export const PRICE_VERDICTS = [
+  "BELOW_MARKET",
+  "FAIR",
+  "SLIGHTLY_ABOVE",
+  "ABOVE_MARKET",
+  "HEAVILY_INFLATED",
+  "UNKNOWN",
+] as const;
+export type PriceVerdict = (typeof PRICE_VERDICTS)[number];
+
+export const PRICE_VERDICT_LABELS: Record<PriceVerdict, string> = {
+  BELOW_MARKET: "Unusually low — verify it is genuine",
+  FAIR: "In line with the market",
+  SLIGHTLY_ABOVE: "Slightly above market",
+  ABOVE_MARKET: "Above market",
+  HEAVILY_INFLATED: "Far above market",
+  UNKNOWN: "Not enough data yet",
+};
+
+export const CONFIDENCE_LEVELS = ["HIGH", "MEDIUM", "LOW", "INDICATIVE"] as const;
+export type ConfidenceLevel = (typeof CONFIDENCE_LEVELS)[number];
+
+export const CONFIDENCE_LABELS: Record<ConfidenceLevel, string> = {
+  HIGH: "High confidence",
+  MEDIUM: "Moderate confidence",
+  LOW: "Low confidence — thin data",
+  INDICATIVE: "No local data yet",
+};
+
+export const FEE_LABELS = {
+  agencyFee: "Agency / commission fee",
+  agreementFee: "Agreement fee",
+  legalFee: "Legal fee",
+  cautionFee: "Caution / security deposit",
+  serviceCharge: "Service charge (per year)",
+  otherFees: "Other fees",
+} as const;
+
+export type FeeKey = keyof typeof FEE_LABELS;
+export const FEE_KEYS = Object.keys(FEE_LABELS) as FeeKey[];
+
+/**
+ * Agency fee ceiling (percent of annual rent) in the Lagos tenancy reform
+ * passed by the State Assembly in December 2026. Used only to tell a user
+ * when a quoted agency fee exceeds it — treated as informational, since at
+ * the time of writing the bill awaits the Governor's assent and the
+ * gazetted text has not been verified. Confirm before citing it as law.
+ */
+export const LAGOS_AGENCY_FEE_CAP_PERCENT = 5;

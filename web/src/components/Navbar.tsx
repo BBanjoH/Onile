@@ -27,6 +27,9 @@ export default function Navbar() {
           <Link href="/" className="text-gray-700 hover:text-brand-700">
             Find a Home
           </Link>
+          <Link href="/price-check" className="text-gray-700 hover:text-brand-700">
+            Is This Rent Fair?
+          </Link>
 
           {!loading && user?.role === "LANDLORD" && (
             <>

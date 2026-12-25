@@ -32,8 +32,9 @@ model User {
   isVerifiedOwner Boolean  @default(false)
   createdAt       DateTime @default(now())
 
-  properties Property[]
-  reviews    Review[]
+  properties   Property[]
+  reviews      Review[]
+  rentEvidence RentEvidence[]
 
   @@index([role])
 }
@@ -96,6 +97,8 @@ model Property {
   reviews          Review[]
   verificationDocs PropertyVerificationDocument[]
   otpCodes         OtpCode[]
+  rentEvidence     RentEvidence[]
+  priceChecks      PriceCheck[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -180,4 +183,123 @@ model Review {
   createdAt DateTime @default(now())
 
   @@index([propertyId])
+}
+
+// --- Fair-price benchmarking --------------------------------------------
+//
+// Why this subsystem exists: Nigeria has no public registry of what
+// property ACTUALLY lets or sells for. Every "AI valuation" product in the
+// market is therefore built on *asking* prices scraped from listing
+// portals — but asking prices are the inflation. Modelling them launders an
+// inflated ask into an authoritative-looking "valuation" that the landlord
+// then cites back at the tenant as justification. One inflated ask becomes
+// a benchmark, then a norm.
+//
+// RentEvidence is the counter-dataset: what a tenant or buyer actually
+// paid, including the fees that normally hide the real cost, weighted by
+// how well each figure is evidenced. Proof-weighted medians over this
+// table are the only honest benchmark we can publish.
+//
+// NOTE ON LANGUAGE: nothing here is a "valuation". Under the Estate
+// Surveyors and Valuers (Registration) Act only an ESVARBON-registered
+// valuer may issue one. This produces market information — a price check —
+// and the UI must never call it anything else. See web/README.md.
+
+model RentEvidence {
+  id String @id @default(cuid())
+
+  // Optional link to a listing on Onile. Much of the most valuable evidence
+  // comes from tenancies never listed here at all (agent-brokered or
+  // word-of-mouth), so area/type/bedrooms are captured independently and
+  // are the fields the comparable search actually reads.
+  propertyId String?
+  property   Property? @relation(fields: [propertyId], references: [id], onDelete: SetNull)
+
+  area         String
+  city         String @default("Lagos")
+  state        String @default("Lagos")
+  propertyType String
+  purpose      String @default("RENT")
+  bedrooms     Int?
+
+  // What was actually paid, whole Naira, normalized to a yearly figure by
+  // the API before storage (see normalizeToAnnual in src/lib/valuation.ts).
+  annualRent Int
+
+  // The fees used to hide the real cost of a let — all whole Naira for the
+  // first year. Kept separate rather than pre-summed so the breakdown can
+  // be shown and so changing how effective cost is computed needs no
+  // backfill.
+  agencyFee     Int @default(0)
+  agreementFee  Int @default(0)
+  legalFee      Int @default(0)
+  cautionFee    Int @default(0)
+  serviceCharge Int @default(0)
+  otherFees     Int @default(0)
+
+  // When the tenancy actually began — recency weighting reads this.
+  startedYear  Int
+  startedMonth Int @default(1)
+
+  // How well the figure is evidenced. Drives the weight it carries in the
+  // median and whether a benchmark may be labelled high-confidence.
+  // UNVERIFIED | SELF_REPORTED | VERIFIED_TENANT | DOCUMENTED
+  proofTier String @default("SELF_REPORTED")
+  // Receipt or tenancy agreement backing a DOCUMENTED submission.
+  proofUrl  String @default("")
+
+  // Who submitted it. Never shown to other users — only aggregates are
+  // published — but retained so coordinated poisoning can be traced.
+  submittedById String
+  submittedBy   User   @relation(fields: [submittedById], references: [id], onDelete: Cascade)
+  // Set when the submitter is the landlord of the linked listing. A
+  // landlord reporting their own achieved rent is the obvious attack on
+  // this dataset, so it is excluded from medians unless DOCUMENTED.
+  bySelfInterested Boolean @default(false)
+
+  // Moderation: an admin can exclude an entry without deleting it, so the
+  // audit trail of an attempted poisoning survives.
+  excludedAt     DateTime?
+  excludedReason String    @default("")
+
+  createdAt DateTime @default(now())
+
+  @@index([area, propertyType, purpose])
+  @@index([startedYear])
+  @@index([submittedById])
+}
+
+// An audit log of every benchmark served. Two reasons to keep it: it is the
+// evidence trail behind a Fair Rent Report a tenant may take to a landlord
+// or to court, and it records which area/type combinations people ask about
+// that we have no data for — a collection backlog ranked by real demand.
+model PriceCheck {
+  id String @id @default(cuid())
+
+  propertyId String?
+  property   Property? @relation(fields: [propertyId], references: [id], onDelete: SetNull)
+
+  area         String
+  propertyType String
+  purpose      String
+  bedrooms     Int?
+
+  // What was being asked, and what we said about it.
+  askingPrice     Int
+  effectiveAsking Int
+  benchmarkMedian Int?
+  benchmarkLow    Int?
+  benchmarkHigh   Int?
+  sampleSize      Int  @default(0)
+  // HIGH | MEDIUM | LOW | INDICATIVE
+  confidence String
+  // FAIR | SLIGHTLY_ABOVE | ABOVE_MARKET | HEAVILY_INFLATED | BELOW_MARKET | UNKNOWN
+  verdict    String
+  gapPercent Int?
+
+  requestedById String?
+  createdAt     DateTime @default(now())
+
+  @@index([area, propertyType])
+  @@index([createdAt])
 }

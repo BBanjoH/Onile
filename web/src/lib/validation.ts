@@ -131,3 +131,74 @@ export type CreatePropertyInput = z.infer<typeof createPropertySchema>;
 export type CreateReviewInput = z.infer<typeof createReviewSchema>;
 
 export const ROLE_VALUES = ROLES;
+
+// --- Fair-price benchmarking -------------------------------------------
+
+const naira = z.number().int().nonnegative().max(10_000_000_000);
+
+/**
+ * The fees that hide the real cost of a let. Every one is optional because
+ * a user checking a quote often knows the rent and only some of the fees —
+ * demanding all of them would push them out of the funnel entirely.
+ */
+const feesSchema = z
+  .object({
+    agencyFee: naira.default(0),
+    agreementFee: naira.default(0),
+    legalFee: naira.default(0),
+    cautionFee: naira.default(0),
+    serviceCharge: naira.default(0),
+    otherFees: naira.default(0),
+  })
+  .default({});
+
+export const priceCheckSchema = z.object({
+  propertyId: z.string().trim().min(1).optional(),
+  area: z.string().trim().min(2).max(100),
+  propertyType: z.enum(PROPERTY_TYPES),
+  purpose: z.enum(PURPOSES).default("RENT"),
+  bedrooms: z.number().int().min(0).max(50).nullable().optional(),
+  price: z.number().int().positive().max(10_000_000_000),
+  priceFrequency: z.enum(PRICE_FREQUENCIES).default("YEARLY"),
+  fees: feesSchema,
+});
+
+/**
+ * An achieved-price submission: what someone actually paid.
+ *
+ * Deliberately absent: proofTier and bySelfInterested. Both are decided
+ * server-side — a client that could name its own evidence tier could mint
+ * DOCUMENTED weight at will, which is the whole dataset's attack surface.
+ */
+export const createRentEvidenceSchema = z
+  .object({
+    propertyId: z.string().trim().min(1).optional(),
+    area: z.string().trim().min(2).max(100),
+    propertyType: z.enum(PROPERTY_TYPES),
+    purpose: z.enum(PURPOSES).default("RENT"),
+    bedrooms: z.number().int().min(0).max(50).nullable().optional(),
+    price: z.number().int().positive().max(10_000_000_000),
+    priceFrequency: z.enum(PRICE_FREQUENCIES).default("YEARLY"),
+    fees: feesSchema,
+    startedYear: z
+      .number()
+      .int()
+      .min(2010)
+      .max(new Date().getFullYear()),
+    startedMonth: z.number().int().min(1).max(12).default(1),
+    proofUrl: z.union([z.string().trim().url(), z.literal("")]).default(""),
+  })
+  .refine(
+    (d) =>
+      d.startedYear < new Date().getFullYear() ||
+      d.startedMonth <= new Date().getMonth() + 1,
+    { message: "That tenancy start date is in the future", path: ["startedMonth"] },
+  );
+
+export const moderateRentEvidenceSchema = z.object({
+  action: z.enum(["PROMOTE_DOCUMENTED", "EXCLUDE", "REINSTATE"]),
+  reason: z.string().trim().max(1000).default(""),
+});
+
+export type PriceCheckInput = z.infer<typeof priceCheckSchema>;
+export type CreateRentEvidenceInput = z.infer<typeof createRentEvidenceSchema>;

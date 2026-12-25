@@ -37,6 +37,15 @@ mobile/   Expo React Native app — a wrapper that builds into a real,
   basic feature phone), a staff phone-call confirmation, ownership
   document review, and a duplicate-phone fraud detector plus an agent-report
   moderation queue at `/admin`. Full write-up in `web/README.md`.
+- **Fair-price check** that counters inflated asking prices. Nigeria has no
+  public registry of achieved prices, so every other "AI valuation" tool is
+  trained on listing portal asking prices — which are the inflation itself.
+  Onile benchmarks a quote against what tenants report *actually paying*,
+  compares on true first-year cost (rent **plus** agency, agreement and legal
+  fees, where the real markup hides), and says "not enough data" rather than
+  inventing a number. Public at `/price-check` for any Lagos property, listed
+  here or not. Full write-up, including how the dataset is defended against
+  landlords inflating it, in `web/README.md`.
 - Ships as an installable PWA (add-to-home-screen on any phone) in addition
   to being a normal website.
 
@@ -80,7 +89,12 @@ app deployed somewhere reachable over HTTPS first.
 
 - Wire up a real SMS provider (Termii/Africa's Talking) for OTP delivery —
   currently a dev-mode stub, see `web/README.md`.
-- Photo uploads instead of pasted image URLs.
+- Photo uploads instead of pasted image URLs (also needed for rent receipts,
+  which currently take a pasted URL).
+- An admin screen for the achieved-price evidence queue — the API route
+  (`PATCH /api/admin/rent-evidence/:id`) exists, the UI does not.
+- A printable Fair Rent Report a tenant can take to a landlord, or to court
+  under the Lagos tenancy reform's provision for challenging rent increases.
 - In-app messaging as an alternative to WhatsApp for tenants without it.
 - Map view and saved searches/alerts.
 - An admin signup/promotion flow — the only way to create an `ADMIN`

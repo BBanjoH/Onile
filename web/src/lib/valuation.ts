@@ -1,0 +1,577 @@
+import { prisma } from "@/lib/db";
+import type { ConfidenceLevel, FeeKey, PriceVerdict, ProofTier } from "@/lib/constants";
+import { FEE_KEYS } from "@/lib/constants";
+
+/**
+ * Fair-price benchmarking.
+ *
+ * The design constraint that shapes everything below: Nigeria has no public
+ * registry of achieved property prices, so the only data most tools can get
+ * is *asking* prices from listing portals. Asking prices are the inflation
+ * we are trying to counter, so modelling them would just reproduce it with a
+ * confident-looking number attached. This module therefore reads only the
+ * RentEvidence table — what people report actually paying — and is written
+ * to say "not enough data" rather than to guess.
+ *
+ * Nothing here is a valuation in the regulated sense (see schema.prisma).
+ */
+
+// ---------------------------------------------------------------------
+// Fee normalization
+// ---------------------------------------------------------------------
+
+export type Fees = Partial<Record<FeeKey, number>>;
+
+/**
+ * Rent alone is not the price. A ₦2.5m rent carrying 10% agency + 10%
+ * agreement + legal fees costs more in year one than a ₦2.8m rent with
+ * none, and no listing portal shows this — which is exactly where inflation
+ * hides. Every comparison in this module is made on effective cost, never
+ * on the headline rent.
+ *
+ * The caution/security deposit is excluded from the headline figure because
+ * it is refundable in principle; it is returned separately as
+ * `cashUpfront` so the user sees both the true cost and the true cash they
+ * must find on day one.
+ */
+export function effectiveFirstYearCost(annualRent: number, fees: Fees = {}) {
+  const nonRefundable =
+    (fees.agencyFee ?? 0) +
+    (fees.agreementFee ?? 0) +
+    (fees.legalFee ?? 0) +
+    (fees.serviceCharge ?? 0) +
+    (fees.otherFees ?? 0);
+  const caution = fees.cautionFee ?? 0;
+  return {
+    annualRent,
+    feesTotal: nonRefundable,
+    /** Rent + every non-refundable fee: the honest basis for comparison. */
+    effectiveCost: annualRent + nonRefundable,
+    cautionFee: caution,
+    /** What the tenant must actually hand over before moving in. */
+    cashUpfront: annualRent + nonRefundable + caution,
+    /** Fees as a share of rent — the "hidden markup" figure. */
+    feeLoadPercent: annualRent > 0 ? Math.round((nonRefundable / annualRent) * 100) : 0,
+  };
+}
+
+export function sumFees(fees: Fees): number {
+  return FEE_KEYS.reduce((total, key) => total + (fees[key] ?? 0), 0);
+}
+
+/** Normalize a quoted price to a yearly figure so everything is comparable. */
+export function normalizeToAnnual(price: number, frequency: string): number {
+  switch (frequency) {
+    case "MONTHLY":
+      return price * 12;
+    case "YEARLY":
+    default:
+      return price;
+  }
+}
+
+// ---------------------------------------------------------------------
+// Weighting
+// ---------------------------------------------------------------------
+
+/**
+ * How much each piece of evidence counts. A receipt outranks a claim —
+ * this is the main defence against landlords poisoning the dataset upward,
+ * together with the median (not mean) and the self-interest exclusion in
+ * `fetchComparables`.
+ */
+const PROOF_WEIGHTS: Record<ProofTier, number> = {
+  DOCUMENTED: 3,
+  VERIFIED_TENANT: 2,
+  SELF_REPORTED: 1,
+  UNVERIFIED: 0.35,
+};
+
+/** A tenancy from six years ago says little about today's market. */
+function recencyWeight(startedYear: number, startedMonth: number): number {
+  const now = new Date();
+  const monthsAgo =
+    (now.getFullYear() - startedYear) * 12 + (now.getMonth() + 1 - startedMonth);
+  if (monthsAgo <= 12) return 1;
+  if (monthsAgo <= 24) return 0.7;
+  if (monthsAgo <= 36) return 0.45;
+  if (monthsAgo <= 60) return 0.2;
+  return 0.08;
+}
+
+/**
+ * Rent does not scale linearly with bedroom count, so a 3-bed comp can
+ * inform a 2-bed estimate once adjusted. Published as a table rather than
+ * fitted, so the adjustment is inspectable and can be stated in the UI.
+ * Indexed on a 2-bedroom baseline of 1.0.
+ */
+const BEDROOM_FACTORS: Record<number, number> = {
+  0: 0.55,
+  1: 0.7,
+  2: 1,
+  3: 1.35,
+  4: 1.7,
+  5: 2.05,
+};
+
+function bedroomFactor(bedrooms: number | null | undefined): number {
+  if (bedrooms === null || bedrooms === undefined) return 1;
+  if (bedrooms > 5) return 2.05 + 0.3 * (bedrooms - 5);
+  return BEDROOM_FACTORS[bedrooms] ?? 1;
+}
+
+/** Scale a comparable's cost to the subject's bedroom count. */
+function adjustForBedrooms(
+  cost: number,
+  compBedrooms: number | null | undefined,
+  targetBedrooms: number | null | undefined,
+): number {
+  if (compBedrooms == null || targetBedrooms == null) return cost;
+  if (compBedrooms === targetBedrooms) return cost;
+  return Math.round((cost * bedroomFactor(targetBedrooms)) / bedroomFactor(compBedrooms));
+}
+
+// ---------------------------------------------------------------------
+// Weighted statistics
+// ---------------------------------------------------------------------
+
+type WeightedValue = { value: number; weight: number };
+
+/**
+ * Weighted percentile. The median is deliberate: a mean lets one inflated
+ * outlier drag the benchmark, which is the attack we expect from landlords
+ * and the dynamic we are trying to break.
+ */
+export function weightedPercentile(items: WeightedValue[], p: number): number | null {
+  const sorted = items.filter((i) => i.weight > 0).sort((a, b) => a.value - b.value);
+  if (!sorted.length) return null;
+  const totalWeight = sorted.reduce((sum, i) => sum + i.weight, 0);
+  if (totalWeight <= 0) return null;
+  const target = totalWeight * p;
+  let cumulative = 0;
+  for (const item of sorted) {
+    cumulative += item.weight;
+    if (cumulative >= target) return item.value;
+  }
+  return sorted[sorted.length - 1].value;
+}
+
+/**
+ * Pull the extreme tails in to the 10th/90th percentile instead of dropping
+ * them. With samples this small, discarding outliers can empty the set;
+ * winsorizing keeps every submission's vote while capping how far one can
+ * move the result.
+ */
+function winsorize(items: WeightedValue[]): WeightedValue[] {
+  if (items.length < 5) return items;
+  const low = weightedPercentile(items, 0.1);
+  const high = weightedPercentile(items, 0.9);
+  if (low === null || high === null) return items;
+  return items.map((i) => ({
+    weight: i.weight,
+    value: Math.min(Math.max(i.value, low), high),
+  }));
+}
+
+// ---------------------------------------------------------------------
+// Comparables
+// ---------------------------------------------------------------------
+
+export type BenchmarkQuery = {
+  area: string;
+  propertyType: string;
+  purpose: string;
+  bedrooms?: number | null;
+  /** Exclude a listing's own evidence when checking that listing. */
+  excludePropertyId?: string;
+};
+
+type EvidenceRow = {
+  id: string;
+  area: string;
+  propertyType: string;
+  bedrooms: number | null;
+  annualRent: number;
+  agencyFee: number;
+  agreementFee: number;
+  legalFee: number;
+  cautionFee: number;
+  serviceCharge: number;
+  otherFees: number;
+  startedYear: number;
+  startedMonth: number;
+  proofTier: string;
+  bySelfInterested: boolean;
+  propertyId: string | null;
+};
+
+/**
+ * Evidence eligible for a benchmark.
+ *
+ * `bySelfInterested` entries — a landlord reporting the rent they achieved
+ * on their own listing — are admitted only when DOCUMENTED. Excluding them
+ * entirely would lose real data; admitting them freely would hand landlords
+ * a dial on their own benchmark.
+ */
+async function fetchComparables(query: BenchmarkQuery): Promise<EvidenceRow[]> {
+  const rows = await prisma.rentEvidence.findMany({
+    where: {
+      purpose: query.purpose,
+      excludedAt: null,
+      AND: [
+        // Self-interested entries count only when documented.
+        { OR: [{ bySelfInterested: false }, { proofTier: "DOCUMENTED" }] },
+        // Exclude the subject listing's own evidence so a property is never
+        // benchmarked against itself.
+        //
+        // The null branch is load-bearing, not defensive. `NOT: { propertyId:
+        // id }` compiles to `NOT (propertyId = id)`, which in SQL's
+        // three-valued logic is NULL — not true — for every row where
+        // propertyId is null, so the database silently discards all evidence
+        // not tied to a listing. That is most of the table, and it is the
+        // most valuable part of it: tenancies never listed on Onile at all.
+        ...(query.excludePropertyId
+          ? [{ OR: [{ propertyId: null }, { propertyId: { not: query.excludePropertyId } }] }]
+          : []),
+      ],
+    },
+    orderBy: { startedYear: "desc" },
+    take: 2000,
+  });
+  return rows as EvidenceRow[];
+}
+
+function evidenceEffectiveCost(row: EvidenceRow): number {
+  return effectiveFirstYearCost(row.annualRent, {
+    agencyFee: row.agencyFee,
+    agreementFee: row.agreementFee,
+    legalFee: row.legalFee,
+    serviceCharge: row.serviceCharge,
+    otherFees: row.otherFees,
+  }).effectiveCost;
+}
+
+/**
+ * Match breadth, widened only as far as needed. Each step trades precision
+ * for sample size and is surfaced to the user, so a thin answer is visibly
+ * thin rather than quietly imprecise.
+ */
+const MATCH_STAGES = [
+  { id: "EXACT", label: "same area, same property type, same bedroom count" },
+  { id: "AREA_TYPE", label: "same area and property type, bedroom count adjusted" },
+  { id: "AREA", label: "same area, other property types adjusted" },
+  { id: "CITY_TYPE", label: "same property type across Lagos, bedroom count adjusted" },
+] as const;
+
+export type MatchStage = (typeof MATCH_STAGES)[number]["id"];
+
+function stageMatches(stage: MatchStage, row: EvidenceRow, query: BenchmarkQuery): boolean {
+  const sameArea = row.area.toLowerCase() === query.area.toLowerCase();
+  const sameType = row.propertyType === query.propertyType;
+  const sameBeds =
+    query.bedrooms == null ? row.bedrooms == null : row.bedrooms === query.bedrooms;
+  switch (stage) {
+    case "EXACT":
+      return sameArea && sameType && sameBeds;
+    case "AREA_TYPE":
+      return sameArea && sameType;
+    case "AREA":
+      return sameArea;
+    case "CITY_TYPE":
+      return sameType;
+  }
+}
+
+// ---------------------------------------------------------------------
+// Benchmark
+// ---------------------------------------------------------------------
+
+export type Benchmark = {
+  median: number;
+  low: number;
+  high: number;
+  /** Number of distinct evidence rows behind the figure. */
+  sampleSize: number;
+  /** Proof-and-recency-weighted sample size, which drives confidence. */
+  effectiveSample: number;
+  confidence: ConfidenceLevel;
+  matchStage: MatchStage;
+  matchLabel: string;
+  /** Share of the sample that is documented or from a confirmed tenant. */
+  documentedShare: number;
+  newestYear: number | null;
+};
+
+/** Weighted sample needed before a benchmark earns each confidence label. */
+const CONFIDENCE_THRESHOLDS: { level: ConfidenceLevel; minEffective: number }[] = [
+  { level: "HIGH", minEffective: 8 },
+  { level: "MEDIUM", minEffective: 3 },
+  { level: "LOW", minEffective: 1 },
+];
+
+function confidenceFor(effectiveSample: number, stage: MatchStage): ConfidenceLevel {
+  const base =
+    CONFIDENCE_THRESHOLDS.find((t) => effectiveSample >= t.minEffective)?.level ?? "INDICATIVE";
+  // A widened match can never be high-confidence, however much data it drew
+  // in: breadth bought the sample size, and the answer is less specific for
+  // it. Degrade one step for each widening past the exact match.
+  const penalty = MATCH_STAGES.findIndex((s) => s.id === stage);
+  if (penalty <= 0) return base;
+  const order: ConfidenceLevel[] = ["HIGH", "MEDIUM", "LOW", "INDICATIVE"];
+  const idx = Math.min(order.indexOf(base) + penalty, order.length - 1);
+  return order[idx];
+}
+
+/**
+ * Build a benchmark for one area/type/bedroom combination, widening the
+ * comparable set only until there is something to say. Returns null when
+ * there is no usable evidence at all — deliberately, because inventing a
+ * number from no local data is the failure mode this product exists to
+ * correct.
+ */
+export async function buildBenchmark(query: BenchmarkQuery): Promise<Benchmark | null> {
+  const rows = await fetchComparables(query);
+  return computeBenchmark(rows, query);
+}
+
+/**
+ * Build benchmarks for many subjects from a single read of the evidence
+ * table. A page of listings would otherwise issue one query per card.
+ */
+export async function buildBenchmarksBatch(
+  queries: BenchmarkQuery[],
+): Promise<(Benchmark | null)[]> {
+  if (!queries.length) return [];
+  const rows = await fetchComparables({ ...queries[0], excludePropertyId: undefined });
+  return queries.map((query) =>
+    computeBenchmark(
+      query.excludePropertyId
+        ? rows.filter((r) => r.propertyId !== query.excludePropertyId)
+        : rows,
+      query,
+    ),
+  );
+}
+
+/** The pure part: given candidate evidence, produce a benchmark. */
+function computeBenchmark(rows: EvidenceRow[], query: BenchmarkQuery): Benchmark | null {
+  if (!rows.length) return null;
+
+  for (const stage of MATCH_STAGES) {
+    const matched = rows.filter((row) => stageMatches(stage.id, row, query));
+    if (!matched.length) continue;
+
+    const items: WeightedValue[] = matched.map((row) => ({
+      value: adjustForBedrooms(evidenceEffectiveCost(row), row.bedrooms, query.bedrooms),
+      weight:
+        (PROOF_WEIGHTS[row.proofTier as ProofTier] ?? PROOF_WEIGHTS.UNVERIFIED) *
+        recencyWeight(row.startedYear, row.startedMonth),
+    }));
+
+    const effectiveSample = items.reduce((sum, i) => sum + i.weight, 0);
+    // Below this there is no meaningful central tendency; keep widening.
+    if (effectiveSample < 1 && stage.id !== "CITY_TYPE") continue;
+
+    const adjusted = winsorize(items);
+    const median = weightedPercentile(adjusted, 0.5);
+    if (median === null) continue;
+
+    const low = weightedPercentile(adjusted, 0.25) ?? median;
+    const high = weightedPercentile(adjusted, 0.75) ?? median;
+    const strong = matched.filter(
+      (r) => r.proofTier === "DOCUMENTED" || r.proofTier === "VERIFIED_TENANT",
+    ).length;
+
+    return {
+      median: Math.round(median),
+      // With a handful of comps the quartiles can collapse onto the median
+      // and imply precision we do not have. Keep a floor of ±8%.
+      low: Math.round(Math.min(low, median * 0.92)),
+      high: Math.round(Math.max(high, median * 1.08)),
+      sampleSize: matched.length,
+      effectiveSample: Math.round(effectiveSample * 10) / 10,
+      confidence: confidenceFor(effectiveSample, stage.id),
+      matchStage: stage.id,
+      matchLabel: stage.label,
+      documentedShare: Math.round((strong / matched.length) * 100),
+      newestYear: matched.reduce<number | null>(
+        (max, r) => (max === null || r.startedYear > max ? r.startedYear : max),
+        null,
+      ),
+    };
+  }
+
+  return null;
+}
+
+// ---------------------------------------------------------------------
+// Verdict
+// ---------------------------------------------------------------------
+
+/**
+ * Gap thresholds, as a percentage above the benchmark's effective cost.
+ *
+ * FAIR extends to +8% because asking a little over the median is ordinary
+ * negotiating room, not inflation — calling that overpriced would cost the
+ * product its credibility with landlords, and credibility with landlords is
+ * what eventually moves asking prices down.
+ *
+ * It extends a long way below the median for a different reason. A price
+ * under the benchmark is the outcome this product exists to produce, so it
+ * must not be reported as a problem; BELOW_MARKET is reserved for a price so
+ * far under the market that the tenant should check the offer is genuine
+ * before paying anyone. A merely good deal reads as FAIR.
+ */
+const VERDICT_THRESHOLDS: { max: number; verdict: PriceVerdict }[] = [
+  { max: -25, verdict: "BELOW_MARKET" },
+  { max: 8, verdict: "FAIR" },
+  { max: 20, verdict: "SLIGHTLY_ABOVE" },
+  { max: 40, verdict: "ABOVE_MARKET" },
+];
+
+export function verdictForGap(gapPercent: number): PriceVerdict {
+  return VERDICT_THRESHOLDS.find((t) => gapPercent <= t.max)?.verdict ?? "HEAVILY_INFLATED";
+}
+
+export type PriceCheckResult = {
+  asking: ReturnType<typeof effectiveFirstYearCost>;
+  benchmark: Benchmark | null;
+  /** Percent the effective asking price sits above the benchmark. */
+  gapPercent: number | null;
+  /** Naira difference over a year, on effective cost. */
+  gapAmount: number | null;
+  verdict: PriceVerdict;
+  /** Set when the quoted agency fee exceeds the Lagos reform's 5% ceiling. */
+  agencyFeeOverCap: boolean;
+  agencyFeePercent: number | null;
+};
+
+/**
+ * The headline comparison: this asking price against what people actually
+ * paid, both measured as effective first-year cost.
+ */
+export async function runPriceCheck(input: {
+  area: string;
+  propertyType: string;
+  purpose: string;
+  bedrooms?: number | null;
+  price: number;
+  priceFrequency: string;
+  fees?: Fees;
+  excludePropertyId?: string;
+}): Promise<PriceCheckResult> {
+  const annualRent = normalizeToAnnual(input.price, input.priceFrequency);
+  const asking = effectiveFirstYearCost(annualRent, input.fees ?? {});
+
+  const benchmark = await buildBenchmark({
+    area: input.area,
+    propertyType: input.propertyType,
+    purpose: input.purpose,
+    bedrooms: input.bedrooms ?? null,
+    excludePropertyId: input.excludePropertyId,
+  });
+
+  const agencyFee = input.fees?.agencyFee ?? 0;
+  const agencyFeePercent = annualRent > 0 && agencyFee > 0
+    ? Math.round((agencyFee / annualRent) * 100)
+    : null;
+
+  if (!benchmark) {
+    return {
+      asking,
+      benchmark: null,
+      gapPercent: null,
+      gapAmount: null,
+      verdict: "UNKNOWN",
+      agencyFeeOverCap: false,
+      agencyFeePercent,
+    };
+  }
+
+  const gapAmount = asking.effectiveCost - benchmark.median;
+  const gapPercent = Math.round((gapAmount / benchmark.median) * 100);
+
+  return {
+    asking,
+    benchmark,
+    gapPercent,
+    gapAmount,
+    verdict: verdictForGap(gapPercent),
+    agencyFeeOverCap: agencyFeePercent !== null && agencyFeePercent > 5,
+    agencyFeePercent,
+  };
+}
+
+// ---------------------------------------------------------------------
+// Listing signals
+// ---------------------------------------------------------------------
+
+export type ListingPriceSignal = {
+  verdict: PriceVerdict;
+  gapPercent: number | null;
+  confidence: ConfidenceLevel | null;
+  benchmarkMedian: number | null;
+  sampleSize: number;
+};
+
+type ListingSubject = {
+  id: string;
+  area: string;
+  propertyType: string;
+  purpose: string;
+  bedrooms: number | null;
+  price: number;
+  priceFrequency: string;
+};
+
+/**
+ * Price signals for a page of listings, in one read of the evidence table.
+ *
+ * Onile listings carry no agency or agreement fee by design, so a listing's
+ * effective first-year cost is its rent. The benchmark it is measured
+ * against does include the fees those tenants paid, which is the honest
+ * comparison and not a thumb on the scale: a direct let genuinely costs a
+ * tenant less than an agent-brokered one at the same headline rent, and
+ * that difference is the thing this whole product is arguing about.
+ */
+export async function priceSignalsForListings(
+  listings: ListingSubject[],
+): Promise<Map<string, ListingPriceSignal>> {
+  const signals = new Map<string, ListingPriceSignal>();
+  if (!listings.length) return signals;
+
+  const benchmarks = await buildBenchmarksBatch(
+    listings.map((l) => ({
+      area: l.area,
+      propertyType: l.propertyType,
+      purpose: l.purpose,
+      bedrooms: l.bedrooms,
+      excludePropertyId: l.id,
+    })),
+  );
+
+  listings.forEach((listing, i) => {
+    const benchmark = benchmarks[i];
+    const effective = normalizeToAnnual(listing.price, listing.priceFrequency);
+    if (!benchmark) {
+      signals.set(listing.id, {
+        verdict: "UNKNOWN",
+        gapPercent: null,
+        confidence: null,
+        benchmarkMedian: null,
+        sampleSize: 0,
+      });
+      return;
+    }
+    const gapPercent = Math.round(((effective - benchmark.median) / benchmark.median) * 100);
+    signals.set(listing.id, {
+      verdict: verdictForGap(gapPercent),
+      gapPercent,
+      confidence: benchmark.confidence,
+      benchmarkMedian: benchmark.median,
+      sampleSize: benchmark.sampleSize,
+    });
+  });
+
+  return signals;
+}

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { formatNaira, priceFrequencyLabel, PROPERTY_TYPE_LABELS, type PropertyType } from "@/lib/constants";
 import type { PropertyListItem } from "@/lib/types";
 import TrustBadge from "@/components/TrustBadge";
+import PriceBadge from "@/components/PriceBadge";
 
 export default function PropertyCard({ property }: { property: PropertyListItem }) {
   const cover = property.images[0]?.url;
@@ -24,6 +25,7 @@ export default function PropertyCard({ property }: { property: PropertyListItem 
             {property.purpose === "RENT" ? "For Rent" : property.purpose === "SALE" ? "For Sale" : "Shortlet"}
           </span>
           <TrustBadge tier={property.trustTier} />
+          <PriceBadge signal={property.priceSignal} />
         </div>
         <h3 className="line-clamp-1 font-semibold text-gray-900">{property.title}</h3>
         <p className="line-clamp-1 text-sm text-gray-500">

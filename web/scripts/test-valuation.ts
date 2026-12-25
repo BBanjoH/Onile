@@ -1,0 +1,177 @@
+/**
+ * Checks for the fair-price benchmark (`src/lib/valuation.ts`).
+ *
+ * Run with `npm run test:valuation`. Needs a seeded database — the
+ * benchmark cases assert against the evidence created by `npm run db:seed`.
+ *
+ * There is no test runner in this project yet, so this is a plain script
+ * with its own assertions; it exits non-zero on failure and is safe to put
+ * in CI as-is. The cases worth keeping here are the integrity ones: the
+ * median has to resist a landlord inflating their own benchmark, a thin
+ * sample has to be reported as thin rather than dressed up, and no number
+ * may be invented where there is no evidence.
+ */
+import {
+  effectiveFirstYearCost,
+  weightedPercentile,
+  verdictForGap,
+  normalizeToAnnual,
+  runPriceCheck,
+  buildBenchmark,
+} from "@/lib/valuation";
+import { prisma } from "@/lib/db";
+import { formatNaira } from "@/lib/constants";
+
+let fails = 0;
+
+function check(name: string, actual: unknown, expected: unknown) {
+  const ok = JSON.stringify(actual) === JSON.stringify(expected);
+  if (!ok) fails++;
+  console.log(
+    `${ok ? "PASS" : "FAIL"}  ${name}${ok ? "" : `\n      got ${JSON.stringify(actual)}\n      want ${JSON.stringify(expected)}`}`,
+  );
+}
+
+function expect(name: string, cond: boolean) {
+  if (!cond) {
+    fails++;
+    console.log(`   !! FAILED: ${name}`);
+  }
+}
+
+function show(label: string, r: Awaited<ReturnType<typeof runPriceCheck>>) {
+  console.log(`\n── ${label}`);
+  console.log(
+    `   asking effective : ${formatNaira(r.asking.effectiveCost)} (rent ${formatNaira(r.asking.annualRent)} + ${r.asking.feeLoadPercent}% fees)`,
+  );
+  if (r.benchmark) {
+    console.log(
+      `   benchmark median : ${formatNaira(r.benchmark.median)}  range ${formatNaira(r.benchmark.low)}–${formatNaira(r.benchmark.high)}`,
+    );
+    console.log(
+      `   sample           : ${r.benchmark.sampleSize} rows, effective ${r.benchmark.effectiveSample}, ${r.benchmark.documentedShare}% strongly evidenced`,
+    );
+    console.log(`   match / conf     : ${r.benchmark.matchStage} / ${r.benchmark.confidence}`);
+  } else {
+    console.log("   benchmark        : none");
+  }
+  console.log(
+    `   VERDICT          : ${r.verdict}${r.gapPercent !== null ? `  (${r.gapPercent > 0 ? "+" : ""}${r.gapPercent}%, ${formatNaira(r.gapAmount!)}/yr)` : ""}`,
+  );
+  if (r.agencyFeeOverCap) console.log(`   agency fee       : ${r.agencyFeePercent}% — above the 5% Lagos cap`);
+}
+
+async function main() {
+  console.log("── cost normalization and statistics\n");
+
+// The headline claim: a cheaper-looking rent can cost more in year one.
+const cheapRent = effectiveFirstYearCost(2_500_000, { agencyFee: 250_000, agreementFee: 250_000, legalFee: 100_000 });
+const dearRent = effectiveFirstYearCost(2_800_000, {});
+check("fee-laden 2.5m beats bare 2.8m on effective cost", cheapRent.effectiveCost > dearRent.effectiveCost, true);
+check("  -> effective cost of 2.5m + fees", cheapRent.effectiveCost, 3_100_000);
+check("  -> fee load percent", cheapRent.feeLoadPercent, 24);
+check("caution excluded from effective cost, present in cash upfront", [
+  effectiveFirstYearCost(1_000_000, { cautionFee: 200_000 }).effectiveCost,
+  effectiveFirstYearCost(1_000_000, { cautionFee: 200_000 }).cashUpfront,
+], [1_000_000, 1_200_000]);
+
+// Weighted percentile
+check("median of equal weights", weightedPercentile([
+  { value: 100, weight: 1 }, { value: 200, weight: 1 }, { value: 300, weight: 1 },
+], 0.5), 200);
+check("heavy weight on low value pulls median down", weightedPercentile([
+  { value: 100, weight: 10 }, { value: 200, weight: 1 }, { value: 300, weight: 1 },
+], 0.5), 100);
+check("zero-weight rows ignored", weightedPercentile([
+  { value: 999, weight: 0 }, { value: 100, weight: 1 },
+], 0.5), 100);
+check("empty set -> null", weightedPercentile([], 0.5), null);
+
+// Verdict thresholds
+check("verdicts across the range", [-40, -25, -12, 8, 9, 20, 21, 40, 46].map(verdictForGap), [
+  "BELOW_MARKET", "BELOW_MARKET", "FAIR", "FAIR",
+  "SLIGHTLY_ABOVE", "SLIGHTLY_ABOVE", "ABOVE_MARKET", "ABOVE_MARKET", "HEAVILY_INFLATED",
+]);
+
+check("monthly normalizes to yearly", normalizeToAnnual(250_000, "MONTHLY"), 3_000_000);
+
+
+  console.log("\n── benchmarks against seeded evidence");
+
+  // 1. The seeded Lekki listing: 3.5m ask with typical agent-era fees.
+  const lekki = await runPriceCheck({
+    area: "Lekki Phase 1", propertyType: "APARTMENT", purpose: "RENT", bedrooms: 2,
+    price: 3_500_000, priceFrequency: "YEARLY",
+    fees: { agencyFee: 350_000, agreementFee: 350_000 },
+  });
+  show("Lekki Phase 1, 2-bed flat, asking ₦3.5m + 10% agency + 10% agreement", lekki);
+  expect("flags the Lekki ask as above market", ["ABOVE_MARKET", "HEAVILY_INFLATED"].includes(lekki.verdict));
+  expect("reaches high confidence on the richest area", lekki.benchmark?.confidence === "HIGH");
+  expect("agency fee over the 5% cap is flagged", lekki.agencyFeeOverCap);
+
+  // 2. ANTI-GAMING: the seeded 4.1m self-interested landlord entry and the
+  // 5.0m excluded entry must not have moved the median.
+  const bench = await buildBenchmark({ area: "Lekki Phase 1", propertyType: "APARTMENT", purpose: "RENT", bedrooms: 2 });
+  console.log(`\n── anti-gaming check\n   median with poison attempts present: ${formatNaira(bench!.median)}`);
+  expect("landlord's own 4.1m claim excluded from the median", bench!.median < 3_600_000);
+  const poisoned = await prisma.rentEvidence.findMany({
+    where: { area: "Lekki Phase 1", OR: [{ bySelfInterested: true }, { excludedAt: { not: null } }] },
+    select: { annualRent: true, bySelfInterested: true, excludedAt: true },
+  });
+  console.log(`   excluded rows: ${poisoned.map((p) => `${formatNaira(p.annualRent)}${p.bySelfInterested ? " (own listing)" : " (admin-excluded)"}`).join(", ")}`);
+  expect("both poison rows are still on record", poisoned.length === 2);
+
+  // 3. A fairly-priced let in the same area should read FAIR.
+  const fair = await runPriceCheck({
+    area: "Lekki Phase 1", propertyType: "APARTMENT", purpose: "RENT", bedrooms: 2,
+    price: 2_800_000, priceFrequency: "YEARLY", fees: { agreementFee: 140_000 },
+  });
+  show("Lekki Phase 1, 2-bed, asking ₦2.8m + 5% agreement only", fair);
+  expect("honest Lekki price reads fair", fair.verdict === "FAIR");
+
+  // 4. Widening: a 4-bed in Lekki has no exact comps, so it must widen and
+  // visibly lose confidence rather than quietly guess.
+  const widened = await runPriceCheck({
+    area: "Lekki Phase 1", propertyType: "APARTMENT", purpose: "RENT", bedrooms: 4,
+    price: 9_000_000, priceFrequency: "YEARLY",
+  });
+  show("Lekki Phase 1, 4-bed (no exact comps — must widen)", widened);
+  expect("widened match is not labelled high confidence", widened.benchmark?.confidence !== "HIGH");
+  expect("widened match is reported as widened", widened.benchmark?.matchStage !== "EXACT");
+
+  // 5. No data at all -> refuses to invent a number.
+  const unknown = await runPriceCheck({
+    area: "Epe", propertyType: "LAND", purpose: "SALE", bedrooms: null,
+    price: 15_000_000, priceFrequency: "ONE_TIME",
+  });
+  show("Epe, land for sale (no evidence anywhere)", unknown);
+  expect("refuses to invent a benchmark with no data", unknown.benchmark === null && unknown.verdict === "UNKNOWN");
+
+  // 6. REGRESSION: excluding a listing's own evidence must not also discard
+  // every row whose propertyId is null. `NOT: { propertyId: id }` compiles to
+  // SQL that drops null rows silently, which hid most of the dataset.
+  const withoutExclusion = await buildBenchmark({ area: "Lekki Phase 1", propertyType: "APARTMENT", purpose: "RENT", bedrooms: 2 });
+  const lekkiProp = await prisma.property.findFirst({ where: { area: "Lekki Phase 1" }, select: { id: true } });
+  const withExclusion = await buildBenchmark({ area: "Lekki Phase 1", propertyType: "APARTMENT", purpose: "RENT", bedrooms: 2, excludePropertyId: lekkiProp!.id });
+  console.log(`\n── regression: null-propertyId evidence survives exclusion`);
+  console.log(`   without exclusion: n=${withoutExclusion!.sampleSize}, stage=${withoutExclusion!.matchStage}`);
+  console.log(`   with exclusion   : n=${withExclusion!.sampleSize}, stage=${withExclusion!.matchStage}`);
+  expect("exclusion removes at most the listing's own rows", withExclusion!.sampleSize >= withoutExclusion!.sampleSize - 1);
+  expect("exclusion keeps an exact match rather than collapsing to city-wide", withExclusion!.matchStage === "EXACT");
+
+  // 7. Monthly quote normalizes to annual before comparing.
+  const monthly = await runPriceCheck({
+    area: "Yaba", propertyType: "SELF_CONTAIN", purpose: "RENT", bedrooms: 1,
+    price: 75_000, priceFrequency: "MONTHLY",
+  });
+  show("Yaba self-contain quoted at ₦75k/month", monthly);
+  expect("monthly quote normalized to 900k/yr", monthly.asking.annualRent === 900_000);
+  expect("inflated monthly quote flagged", ["ABOVE_MARKET", "HEAVILY_INFLATED"].includes(monthly.verdict));
+
+  
+  console.log(fails ? `\n${fails} CHECK(S) FAILED` : "\nAll valuation checks passed.");
+  await prisma.$disconnect();
+  process.exit(fails ? 1 : 0);
+}
+
+main();

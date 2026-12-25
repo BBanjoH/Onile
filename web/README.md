@@ -66,13 +66,89 @@ trust badge shown on every listing (`src/components/TrustBadge.tsx`) always
 reflects the *strongest* tier actually reached, so tenants can weigh it for
 themselves rather than trusting an unqualified "Verified" label.
 
+## Countering inflated prices: the fair-price check
+
+Lagos asking prices are inflated by herd anchoring — one landlord's
+optimistic figure becomes the reference the next one quotes, and the gap
+between what is asked and what is achieved never shows up anywhere public.
+
+The trap every other tool in this market falls into is training on listing
+portal data. Nigeria has **no public registry of achieved property prices**,
+so the only prices available in bulk are asking prices — which *are* the
+inflation. A model fitted to them launders an inflated ask into an
+authoritative-looking "valuation" that the landlord then quotes back at the
+tenant. Onile therefore does the opposite: the benchmark reads *only* from
+tenant-reported achieved prices (`RentEvidence`), and says "not enough data"
+rather than guessing.
+
+**Everything is compared on true first-year cost, never headline rent.** A
+₦2.5m rent with 10% agency and 10% agreement fees costs more in year one
+than a ₦2.8m rent with none — fees are where inflation hides, so both sides
+of every comparison include them. The refundable caution deposit is reported
+separately, as cash needed up front.
+
+Where it shows up:
+
+- `/price-check` — public, no login. Works for any property in Lagos,
+  listed here or not; the tenant holding an agent's quote for an unlisted
+  flat is the main user.
+- `/what-i-paid` — contribute an achieved price. Login required, one report
+  per person per tenancy.
+- A badge on each listing card, and a full panel on the property page.
+
+**Confidence degrades visibly rather than quietly.** Comparables are matched
+exactly first (area + type + bedrooms) and the match is widened only as far
+as needed, each widening costing a confidence step and being named in the
+UI. `PriceBadge` renders nothing below moderate confidence — a badge reads
+as a verdict however it is captioned, and attaching certainty to two data
+points is the very thing this feature exists to oppose.
+
+### Keeping the dataset honest
+
+The benchmark is only as good as its resistance to landlords inflating it:
+
+| Attack | Defence |
+| --- | --- |
+| Landlord reports a high rent on their own listing | Flagged `bySelfInterested` server-side and excluded from medians unless documented |
+| One account submits repeatedly | One report per user per tenancy, enforced in the API |
+| Client claims top evidence weight | Tier is decided server-side; `DOCUMENTED` is reachable only by admin review of a receipt |
+| A few extreme figures drag the benchmark | Weighted **median**, not mean, with tails winsorized to the 10th/90th percentile |
+| Stale data presented as current | Recency weighting, down to 8% beyond five years |
+| Poisoning attempt deleted and forgotten | Admin exclusion sets a flag; the row and its trail survive |
+
+### This is not a valuation
+
+Under the Estate Surveyors and Valuers (Registration) Act only an
+**ESVARBON-registered** valuer may issue a property valuation in Nigeria.
+This feature produces *market information* and the UI must never call it
+anything else. The natural paid extension is a referral to a registered
+valuer when someone needs a formal report.
+
+**Unverified at the time of writing:** the 5% agency-fee ceiling the UI
+mentions comes from the Lagos tenancy reform reported as passed by the State
+Assembly in December 2026 and awaiting the Governor's assent. Confirm it
+against the gazetted text before presenting it as settled law —
+`LAGOS_AGENCY_FEE_CAP_PERCENT` in `src/lib/constants.ts` is the single place
+to change it.
+
+### Tests
+
+`npm run test:valuation` (needs a seeded database) covers the cost
+normalization, the weighted statistics, and the integrity properties above —
+including a regression test for a bug worth knowing about: excluding a
+listing's own evidence with Prisma's `NOT: { propertyId: id }` compiles to
+SQL that silently discards every row where `propertyId` is null, which was
+most of the dataset.
+
 ## Data model
 
 See `prisma/schema.prisma`. Core entities: `User` (tenant/landlord/admin),
 `Property` (+ `PropertyImage`, plus the proxy-posting and verification
 fields described above), `PropertyVerificationDocument`, `OtpCode`, and
 `Review` (doubles as review, complaint, or agent report via a `type`
-field). SQLite is the dev default (zero setup); the schema is written to be
+field), plus `RentEvidence` (achieved prices with their fee breakdown and
+evidence tier) and `PriceCheck` (an audit log of every benchmark served,
+which doubles as a demand-ranked list of areas needing data). SQLite is the dev default (zero setup); the schema is written to be
 Postgres-compatible too (see the comment at the top of the schema file for
 the one-line switch).
 
@@ -140,3 +216,6 @@ All routes are under `/api` and return JSON:
 - `PATCH /api/admin/documents/:id` — approve/reject a document (admin only)
 - `PATCH /api/admin/properties/:id/call-verify` — log a phone-call confirmation (admin only)
 - `PATCH /api/admin/reviews/:id/resolve` — resolve an agent report (admin only)
+- `POST /api/price-check` — benchmark an asking price against achieved prices (public, no auth)
+- `POST /api/rent-evidence` — submit what you actually paid (login required)
+- `PATCH /api/admin/rent-evidence/:id` — promote to documented, exclude, or reinstate (admin only)
