@@ -23,3 +23,56 @@ select:focus,
 textarea:focus {
   box-shadow: 0 0 0 2px rgb(21 128 61 / 0.4);
 }
+
+/*
+ * Print rules.
+ *
+ * A Fair Rent Report (/rent-report/[id]) is meant to be printed and handed
+ * to a landlord, or attached to a tenancy dispute, so it has to come out of
+ * a printer looking like a document rather than a screenshot of a website.
+ * Site chrome is dropped, the page is given proper margins, and backgrounds
+ * are forced to print so the finding does not come out as white-on-white.
+ */
+@media print {
+  @page {
+    size: A4;
+    margin: 14mm;
+  }
+
+  html,
+  body {
+    height: auto;
+    background: #fff;
+  }
+
+  /* Navigation and the site footer are not part of the document. */
+  body > header,
+  body > footer,
+  [data-print-hide] {
+    display: none !important;
+  }
+
+  body > main {
+    max-width: none;
+    padding: 0;
+    margin: 0;
+  }
+
+  *,
+  *::before,
+  *::after {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  /* Keep a section and its heading together rather than splitting them
+     across a page break mid-table. */
+  [data-print-block] {
+    break-inside: avoid;
+  }
+
+  a {
+    text-decoration: none;
+    color: inherit;
+  }
+}

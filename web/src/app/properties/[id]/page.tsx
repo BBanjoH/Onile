@@ -8,11 +8,31 @@ import { StarRating } from "@/components/StarRating";
 import ReviewList from "@/components/ReviewList";
 import ReviewForm from "@/components/ReviewForm";
 import TrustBadge from "@/components/TrustBadge";
+import PriceBadge from "@/components/PriceBadge";
+import PriceCheckResult from "@/components/PriceCheckResult";
+import { runPriceCheck } from "@/lib/valuation";
 
 export default async function PropertyDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const property = await getPropertyById(id);
   if (!property) notFound();
+
+  // Onile listings carry no agency or agreement fee by design, so the asking
+  // rent is the whole first-year cost. The benchmark it is compared against
+  // does include the fees those tenants paid, which is the honest comparison:
+  // a direct let really does cost less than an agent-brokered one at the same
+  // headline rent. The listing's own evidence is excluded so a property is
+  // never benchmarked against itself.
+  const priceCheck = await runPriceCheck({
+    state: property.state,
+    area: property.area,
+    propertyType: property.propertyType,
+    purpose: property.purpose,
+    bedrooms: property.bedrooms,
+    price: property.price,
+    priceFrequency: property.priceFrequency,
+    excludePropertyId: property.id,
+  });
 
   const user = await getCurrentUser();
   const amenities = property.amenities.split(",").map((a) => a.trim()).filter(Boolean);
@@ -67,10 +87,13 @@ export default async function PropertyDetailPage({ params }: { params: Promise<{
               )}
             </div>
 
-            <p className="mt-4 text-2xl font-bold text-brand-700">
-              {formatNaira(property.price)}
-              <span className="text-sm font-normal text-gray-500">{priceFrequencyLabel(property.priceFrequency)}</span>
-            </p>
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              <p className="text-2xl font-bold text-brand-700">
+                {formatNaira(property.price)}
+                <span className="text-sm font-normal text-gray-500">{priceFrequencyLabel(property.priceFrequency)}</span>
+              </p>
+              <PriceBadge signal={property.priceSignal} />
+            </div>
 
             <dl className="mt-4 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
               <div>
@@ -126,6 +149,24 @@ export default async function PropertyDetailPage({ params }: { params: Promise<{
               </div>
             )}
           </div>
+        </div>
+
+        <div>
+          <h2 className="mb-2 text-lg font-semibold text-gray-900">Is this price fair?</h2>
+          <p className="mb-3 text-sm text-gray-600">
+            This asking price measured against what tenants report actually paying for similar
+            places nearby — not against other asking prices, which is what pushes rents up in the
+            first place. Listings on Onile carry no agency or agreement fee, so the whole of this
+            price is the price.
+          </p>
+          <PriceCheckResult result={priceCheck} />
+          <p className="mt-3 text-sm text-gray-600">
+            Rented in this area before?{" "}
+            <Link href="/what-i-paid" className="font-medium text-brand-700 underline">
+              Add what you actually paid
+            </Link>{" "}
+            — it is what makes this comparison possible for the next person.
+          </p>
         </div>
 
         <div>

@@ -1,4 +1,5 @@
 import type { TrustTier } from "@/lib/verification";
+import type { ListingPriceSignal } from "@/lib/valuation";
 
 export type PropertyImage = { id: string; url: string };
 
@@ -23,6 +24,7 @@ export type PropertyListItem = {
   avgRating: number | null;
   reviewCount: number;
   trustTier: TrustTier;
+  priceSignal: ListingPriceSignal | null;
   landlord?: { name: string; isVerifiedOwner: boolean };
   createdAt: string;
 };
