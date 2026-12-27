@@ -341,7 +341,29 @@ retry on any non-2xx and on slow responses retry deliveries that in fact
 succeeded, so duplicates are routine. Every notification is recorded whether
 accepted or not, because a payment dispute is argued from records.
 
-Verify it with `npm run test:webhook` against a running server. The decision
+There is a mock of the Flutterwave API in `scripts/mock-flutterwave.mjs`, so
+the whole path can be exercised without credentials or network access:
+
+```bash
+npm run mock:flutterwave &
+FLW_V3_BASE_URL=http://localhost:4010 \
+FLW_SECRET_KEY=mock-key-not-real \
+FLW_SECRET_HASH=test-secret-hash-value \
+npm run start &
+npm run test:payment-flow
+```
+
+That covers quote, checkout, webhook and fulfilment end to end — and proves
+each failure path is refused for the stated reason: short by one kobo, ₦100
+against a ₦25,000 fee, wrong currency, an unsuccessful transaction, and a
+transaction paid against somebody else's reference. It is repeatable and
+cleans up after itself.
+
+What the mock does **not** establish is that Flutterwave's real responses
+match the shape it imitates. Only a live test-mode call settles that, and it
+is the one step still outstanding.
+
+Verify the HTTP layer with `npm run test:webhook` against a running server. The decision
 rules themselves are covered by `npm run test:valuation`: forged and near-miss
 signatures, payment against another reference, wrong currency, short by one
 kobo, ₦100 against a ₦25,000 fee, and overpayment.
