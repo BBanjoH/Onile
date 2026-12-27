@@ -130,6 +130,20 @@ export type VerifiedTransaction = {
 
 /**
  * Ask Flutterwave what actually happened. This is the statement that counts.
+ *
+ * CONFIRM AGAINST A LIVE TEST TRANSACTION BEFORE TRUSTING THIS IN PRODUCTION.
+ *
+ * The verify response carries both `amount` and `charged_amount`, and they
+ * are not the same thing: `amount` is what the customer was asked for, while
+ * `charged_amount` can differ once the provider's fee, or a currency
+ * conversion, is involved. We read `amount`, because the question being asked
+ * is "did this person pay the fee we quoted them", not "what did the
+ * settlement work out to".
+ *
+ * That is the right field for this purpose, but the exact semantics are worth
+ * seeing with a real test-mode transaction rather than taken on trust — read
+ * the wrong one and you either reject honest payers or accept short ones.
+ * Neither failure is visible until it happens to somebody.
  */
 export async function verifyTransaction(transactionId: string | number): Promise<VerifiedTransaction> {
   const body = await flwRequest<{
@@ -137,8 +151,22 @@ export async function verifyTransaction(transactionId: string | number): Promise
     tx_ref: string;
     status: string;
     amount: number;
+    /** Read deliberately for logging only — see the note above. */
+    charged_amount?: number;
     currency: string;
   }>(`/transactions/${transactionId}/verify`, { method: "GET" });
+
+  if (
+    typeof body.data.charged_amount === "number" &&
+    body.data.charged_amount !== body.data.amount
+  ) {
+    // Not an error, and not acted on — but worth a line in the log the first
+    // time it appears, because it is the moment to check the assumption above
+    // against a real transaction.
+    console.info(
+      `Flutterwave ${body.data.tx_ref}: amount ${body.data.amount} differs from charged_amount ${body.data.charged_amount}; verification uses amount`,
+    );
+  }
 
   return {
     id: body.data.id,

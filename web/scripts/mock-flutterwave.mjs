@@ -87,6 +87,9 @@ const server = createServer(async (req, res) => {
         tx_ref: tx.tx_ref,
         status: tx.status ?? "successful",
         amount: tx.amount,
+        // Present on real responses and deliberately allowed to differ, so
+        // the client's handling of the distinction can be exercised.
+        charged_amount: tx.charged_amount ?? tx.amount,
         currency: tx.currency ?? "NGN",
       },
     });
