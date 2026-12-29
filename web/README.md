@@ -359,9 +359,29 @@ against a ₦25,000 fee, wrong currency, an unsuccessful transaction, and a
 transaction paid against somebody else's reference. It is repeatable and
 cleans up after itself.
 
-What the mock does **not** establish is that Flutterwave's real responses
-match the shape it imitates. Only a live test-mode call settles that, and it
-is the one step still outstanding.
+What the mock does **not** establish is that the real API accepts what we
+send. `npm run verify:flutterwave` does one live test-mode round trip with
+the actual client:
+
+```bash
+FLW_SECRET_KEY=<test key> npm run verify:flutterwave
+```
+
+**Verified live** on 29 December 2026: the real API accepts our checkout
+request shape and returns a hosted link; 2,500,000 kobo is correctly sent as
+`25000.00` and accepted; and `verifyTransaction` raises on an unknown id
+rather than returning a usable transaction.
+
+**Still unverified:** what a *successful* verify response looks like — in
+particular whether `amount` or `charged_amount` is the right field. That
+needs a real test-mode payment put through a checkout link, which no
+automated check can do on its own. See the note on `verifyTransaction` in
+`src/lib/flutterwave.ts`; the code logs a line the first time the two differ,
+so the first real payment is the moment to check it.
+
+Behind an HTTPS proxy, run it with `NODE_USE_ENV_PROXY=1` (Node ≥ 22.21).
+Node's built-in `fetch` ignores `HTTPS_PROXY` otherwise and fails with
+`ENOTFOUND`, which reads as a DNS fault rather than a proxy one.
 
 Verify the HTTP layer with `npm run test:webhook` against a running server. The decision
 rules themselves are covered by `npm run test:valuation`: forged and near-miss

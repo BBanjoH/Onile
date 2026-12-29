@@ -13,7 +13,8 @@
     "test:valuation": "tsx scripts/test-valuation.ts",
     "test:webhook": "bash scripts/test-webhook.sh",
     "test:payment-flow": "tsx scripts/test-payment-flow.ts",
-    "mock:flutterwave": "node scripts/mock-flutterwave.mjs"
+    "mock:flutterwave": "node scripts/mock-flutterwave.mjs",
+    "verify:flutterwave": "tsx scripts/verify-flutterwave-live.ts"
   },
   "dependencies": {
     "@prisma/client": "^5.20.0",
