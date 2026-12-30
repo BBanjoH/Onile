@@ -37,6 +37,27 @@ mobile/   Expo React Native app — a wrapper that builds into a real,
   basic feature phone), a staff phone-call confirmation, ownership
   document review, and a duplicate-phone fraud detector plus an agent-report
   moderation queue at `/admin`. Full write-up in `web/README.md`.
+- **Fair-price check** that counters inflated asking prices. Nigeria has no
+  public registry of achieved prices, so every other "AI valuation" tool is
+  trained on listing portal asking prices — which are the inflation itself.
+  Onile benchmarks a quote against what tenants report *actually paying* in
+  that same state and area,
+  compares on true first-year cost (rent **plus** agency, agreement and legal
+  fees, where the real markup hides), and says "not enough data" rather than
+  inventing a number. Public at `/price-check` for any Lagos property, listed
+  here or not. Any check with a benchmark behind it can be opened as a
+  printable **Fair Rent Report** — a document setting out the quote, what
+  tenants actually paid, the finding and the method, which a tenant can take
+  to a landlord or use in support of a challenge to a rent increase. Full
+  write-up, including how the dataset is defended against landlords inflating
+  it, in `web/README.md`.
+- **Valuation referrals.** Onile may not value property — only an
+  ESVARBON-registered Estate Surveyor and Valuer may — so people who need a
+  valuation for a mortgage, a court or probate are introduced to one at
+  `/formal-valuation`, carrying the figures they already have. Firms are
+  invisible until their registration has been checked against the ESVARBON
+  register. See `web/README.md`, including why there is deliberately no
+  referral-commission field.
 - Ships as an installable PWA (add-to-home-screen on any phone) in addition
   to being a normal website.
 
@@ -80,7 +101,11 @@ app deployed somewhere reachable over HTTPS first.
 
 - Wire up a real SMS provider (Termii/Africa's Talking) for OTP delivery —
   currently a dev-mode stub, see `web/README.md`.
-- Photo uploads instead of pasted image URLs.
+- Photo uploads instead of pasted image URLs (also needed for rent receipts,
+  which currently take a pasted URL).
+- Server-side PDF generation for the Fair Rent Report, so it can be attached
+  to an email or WhatsApp message without the reader needing the link (today
+  it prints from the browser).
 - In-app messaging as an alternative to WhatsApp for tenants without it.
 - Map view and saved searches/alerts.
 - An admin signup/promotion flow — the only way to create an `ADMIN`

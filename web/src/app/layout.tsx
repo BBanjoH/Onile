@@ -4,9 +4,9 @@ import RegisterServiceWorker from "@/components/RegisterServiceWorker";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Onile — Rent & Buy Property Directly from Owners in Lagos",
+  title: "Onile — Rent & Buy Property Directly from Owners in Nigeria",
   description:
-    "Onile connects tenants and buyers directly with landlords and property owners in Lagos, cutting out agent/middleman fees. Read honest tenant reviews before you move in.",
+    "Onile connects tenants and buyers directly with landlords and property owners across Nigeria, cutting out agent/middleman fees. Check any asking price against what tenants actually paid, and read honest reviews before you move in.",
   manifest: "/manifest.json",
   icons: {
     icon: "/icons/icon-192.png",
@@ -28,7 +28,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <Navbar />
         <main className="mx-auto max-w-6xl px-4 py-6">{children}</main>
         <footer className="mt-12 border-t border-gray-200 py-6 text-center text-xs text-gray-500">
-          Onile — connecting Lagos tenants and buyers directly with property owners.
+          Onile — connecting Nigerian tenants and buyers directly with property owners.
         </footer>
       </body>
     </html>

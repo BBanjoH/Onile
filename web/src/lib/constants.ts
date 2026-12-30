@@ -71,30 +71,13 @@ export const DOC_TYPE_LABELS: Record<DocType, string> = {
   OTHER: "Other proof of ownership",
 };
 
-export const LAGOS_AREAS = [
-  "Lekki Phase 1",
-  "Ajah",
-  "Victoria Island",
-  "Ikoyi",
-  "Yaba",
-  "Surulere",
-  "Ikeja GRA",
-  "Ikeja",
-  "Magodo",
-  "Gbagada",
-  "Ogba",
-  "Ojodu",
-  "Maryland",
-  "Festac Town",
-  "Ipaja",
-  "Egbeda",
-  "Alimosho",
-  "Isolo",
-  "Apapa",
-  "Ogudu",
-  "Ojota",
-  "Other",
-] as const;
+// --- Fair-price benchmarking -------------------------------------------
+
+export const PROOF_TIERS = ["UNVERIFIED", "SELF_REPORTED", "VERIFIED_TENANT", "DOCUMENTED"] as const;
+export type ProofTier = (typeof PROOF_TIERS)[number];
+
+// Areas are no longer a fixed list — see src/lib/geography.ts for why, and
+// for the per-state suggestions that replaced the old Lagos-only array.
 
 export function formatNaira(amount: number): string {
   return new Intl.NumberFormat("en-NG", {
@@ -114,3 +97,115 @@ export function priceFrequencyLabel(freq: string): string {
       return "";
   }
 }
+
+export const PROOF_TIER_LABELS: Record<ProofTier, string> = {
+  UNVERIFIED: "Unverified report",
+  SELF_REPORTED: "Reported by a logged-in user",
+  VERIFIED_TENANT: "Reported by a confirmed past tenant",
+  DOCUMENTED: "Backed by a receipt or tenancy agreement",
+};
+
+export const PRICE_VERDICTS = [
+  "BELOW_MARKET",
+  "FAIR",
+  "SLIGHTLY_ABOVE",
+  "ABOVE_MARKET",
+  "HEAVILY_INFLATED",
+  "UNKNOWN",
+] as const;
+export type PriceVerdict = (typeof PRICE_VERDICTS)[number];
+
+export const PRICE_VERDICT_LABELS: Record<PriceVerdict, string> = {
+  BELOW_MARKET: "Unusually low — verify it is genuine",
+  FAIR: "In line with the market",
+  SLIGHTLY_ABOVE: "Slightly above market",
+  ABOVE_MARKET: "Above market",
+  HEAVILY_INFLATED: "Far above market",
+  UNKNOWN: "Not enough data yet",
+};
+
+export const CONFIDENCE_LEVELS = ["HIGH", "MEDIUM", "LOW", "INDICATIVE"] as const;
+export type ConfidenceLevel = (typeof CONFIDENCE_LEVELS)[number];
+
+export const CONFIDENCE_LABELS: Record<ConfidenceLevel, string> = {
+  HIGH: "High confidence",
+  MEDIUM: "Moderate confidence",
+  LOW: "Low confidence — thin data",
+  INDICATIVE: "No local data yet",
+};
+
+export const FEE_LABELS = {
+  agencyFee: "Agency / commission fee",
+  agreementFee: "Agreement fee",
+  legalFee: "Legal fee",
+  cautionFee: "Caution / security deposit",
+  serviceCharge: "Service charge (per year)",
+  otherFees: "Other fees",
+} as const;
+
+export type FeeKey = keyof typeof FEE_LABELS;
+export const FEE_KEYS = Object.keys(FEE_LABELS) as FeeKey[];
+
+/**
+ * Agency fee ceilings are set per state — see src/lib/tenancy-law.ts. There
+ * is no national cap, so there is deliberately no national constant here.
+ */
+
+// --- Formal valuation referrals ----------------------------------------
+
+export const REFERRAL_PURPOSES = [
+  "MORTGAGE",
+  "COURT",
+  "PROBATE",
+  "COMPANY_ACCOUNTS",
+  "INSURANCE",
+  "SALE_PURCHASE",
+  "RENT_REVIEW",
+  "OTHER",
+] as const;
+export type ReferralPurpose = (typeof REFERRAL_PURPOSES)[number];
+
+export const REFERRAL_PURPOSE_LABELS: Record<ReferralPurpose, string> = {
+  MORTGAGE: "A mortgage or bank loan",
+  COURT: "A court case or legal dispute",
+  PROBATE: "Probate, inheritance or family settlement",
+  COMPANY_ACCOUNTS: "Company accounts or an audit",
+  INSURANCE: "Insurance cover",
+  SALE_PURCHASE: "Buying or selling the property",
+  RENT_REVIEW: "A rent review or tenancy dispute",
+  OTHER: "Something else",
+};
+
+export const REFERRAL_STATUSES = [
+  "NEW",
+  "MATCHED",
+  "ACCEPTED",
+  "DECLINED",
+  "COMPLETED",
+  "CANCELLED",
+] as const;
+export type ReferralStatus = (typeof REFERRAL_STATUSES)[number];
+
+export const REFERRAL_STATUS_LABELS: Record<ReferralStatus, string> = {
+  NEW: "Waiting to be matched",
+  MATCHED: "Introduced to a valuer",
+  ACCEPTED: "Valuer took it on",
+  DECLINED: "Valuer could not take it",
+  COMPLETED: "Valuation issued",
+  CANCELLED: "Withdrawn",
+};
+
+export const VALUER_VERIFICATION_STATUSES = [
+  "PENDING",
+  "VERIFIED",
+  "REJECTED",
+  "SUSPENDED",
+] as const;
+export type ValuerVerificationStatus = (typeof VALUER_VERIFICATION_STATUSES)[number];
+
+export const VALUER_VERIFICATION_LABELS: Record<ValuerVerificationStatus, string> = {
+  PENDING: "Registration not yet checked",
+  VERIFIED: "ESVARBON registration confirmed",
+  REJECTED: "Registration could not be confirmed",
+  SUSPENDED: "Suspended from referrals",
+};

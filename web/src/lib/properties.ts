@@ -1,9 +1,11 @@
 import { prisma } from "@/lib/db";
 import type { Prisma } from "@prisma/client";
 import { getPropertyTrustTier } from "@/lib/verification";
+import { priceSignalsForListings } from "@/lib/valuation";
 
 export type PropertySearchFilters = {
   q?: string;
+  state?: string;
   area?: string;
   propertyType?: string;
   purpose?: string;
@@ -13,9 +15,10 @@ export type PropertySearchFilters = {
 };
 
 export async function searchProperties(filters: PropertySearchFilters) {
-  const { q, area, propertyType, purpose, minPrice, maxPrice, bedrooms } = filters;
+  const { q, state, area, propertyType, purpose, minPrice, maxPrice, bedrooms } = filters;
 
   const where: Prisma.PropertyWhereInput = { status: "AVAILABLE" };
+  if (state) where.state = state;
   if (area) where.area = { contains: area };
   if (propertyType) where.propertyType = propertyType;
   if (purpose) where.purpose = purpose;
@@ -47,11 +50,19 @@ export async function searchProperties(filters: PropertySearchFilters) {
     take: 100,
   });
 
+  const priceSignals = await priceSignalsForListings(properties);
+
   return properties.map((p) => {
     const ratings = p.reviews.map((r) => r.rating).filter((r): r is number => typeof r === "number");
     const avgRating = ratings.length ? ratings.reduce((a, b) => a + b, 0) / ratings.length : null;
     const { reviews: _reviews, ...rest } = p;
-    return { ...rest, avgRating, reviewCount: ratings.length, trustTier: getPropertyTrustTier(p) };
+    return {
+      ...rest,
+      avgRating,
+      reviewCount: ratings.length,
+      trustTier: getPropertyTrustTier(p),
+      priceSignal: priceSignals.get(p.id) ?? null,
+    };
   });
 }
 
@@ -73,5 +84,13 @@ export async function getPropertyById(id: string) {
   const ratings = property.reviews.map((r) => r.rating).filter((r): r is number => typeof r === "number");
   const avgRating = ratings.length ? ratings.reduce((a, b) => a + b, 0) / ratings.length : null;
 
-  return { ...property, avgRating, reviewCount: ratings.length, trustTier: getPropertyTrustTier(property) };
+  const priceSignals = await priceSignalsForListings([property]);
+
+  return {
+    ...property,
+    avgRating,
+    reviewCount: ratings.length,
+    trustTier: getPropertyTrustTier(property),
+    priceSignal: priceSignals.get(property.id) ?? null,
+  };
 }

@@ -11,6 +11,7 @@ export default async function HomePage({
   const sp = await searchParams;
   const properties = await searchProperties({
     q: sp.q,
+    state: sp.state,
     area: sp.area,
     propertyType: sp.propertyType,
     purpose: sp.purpose,
@@ -24,8 +25,8 @@ export default async function HomePage({
       <section className="rounded-lg bg-brand-700 px-6 py-8 text-white">
         <h1 className="text-2xl font-bold sm:text-3xl">Rent or buy directly from the owner. No agent fees.</h1>
         <p className="mt-2 max-w-2xl text-sm text-brand-50">
-          Onile connects you straight to Lagos landlords and property owners, and lets past tenants share honest
-          reviews so you know exactly what you&apos;re moving into.
+          Onile connects you straight to landlords and property owners across Nigeria, lets past tenants share
+          honest reviews, and checks any asking price against what tenants nearby actually paid.
         </p>
       </section>
 

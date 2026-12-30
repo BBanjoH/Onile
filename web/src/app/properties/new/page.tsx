@@ -1,5 +1,7 @@
 "use client";
 
+import StateAreaFields from "@/components/StateAreaFields";
+import { DEFAULT_STATE } from "@/lib/geography";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -7,7 +9,6 @@ import {
   PROPERTY_TYPE_LABELS,
   PURPOSES,
   PRICE_FREQUENCIES,
-  LAGOS_AREAS,
   RELATIONSHIP_TYPES,
   RELATIONSHIP_LABELS,
   type PropertyType,
@@ -23,7 +24,8 @@ export default function NewPropertyPage() {
   const [price, setPrice] = useState("");
   const [priceFrequency, setPriceFrequency] = useState<(typeof PRICE_FREQUENCIES)[number]>("YEARLY");
   const [address, setAddress] = useState("");
-  const [area, setArea] = useState<string>(LAGOS_AREAS[0]);
+  const [stateName, setStateName] = useState<string>(DEFAULT_STATE);
+  const [area, setArea] = useState<string>("");
   const [bedrooms, setBedrooms] = useState("");
   const [bathrooms, setBathrooms] = useState("");
   const [amenities, setAmenities] = useState("");
@@ -52,6 +54,7 @@ export default function NewPropertyPage() {
           price: Number(price),
           priceFrequency,
           address,
+          state: stateName,
           area,
           bedrooms: bedrooms ? Number(bedrooms) : undefined,
           bathrooms: bathrooms ? Number(bathrooms) : undefined,
@@ -249,15 +252,13 @@ export default function NewPropertyPage() {
           />
         </div>
 
-        <div>
-          <label className="mb-1 block text-sm font-medium text-gray-700">Area</label>
-          <select value={area} onChange={(e) => setArea(e.target.value)} className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm">
-            {LAGOS_AREAS.map((a) => (
-              <option key={a} value={a}>
-                {a}
-              </option>
-            ))}
-          </select>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <StateAreaFields
+            state={stateName}
+            area={area}
+            onStateChange={setStateName}
+            onAreaChange={setArea}
+          />
         </div>
 
         <div className="grid grid-cols-2 gap-3">
