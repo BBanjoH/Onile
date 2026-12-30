@@ -372,12 +372,26 @@ request shape and returns a hosted link; 2,500,000 kobo is correctly sent as
 `25000.00` and accepted; and `verifyTransaction` raises on an unknown id
 rather than returning a usable transaction.
 
-**Still unverified:** what a *successful* verify response looks like — in
-particular whether `amount` or `charged_amount` is the right field. That
-needs a real test-mode payment put through a checkout link, which no
-automated check can do on its own. See the note on `verifyTransaction` in
-`src/lib/flutterwave.ts`; the code logs a line the first time the two differ,
-so the first real payment is the moment to check it.
+**Settled by a real test-mode payment** (₦500 NGN bank transfer, 30 December
+2026). The verify response returned `amount: 500`, `charged_amount: 500`,
+`app_fee: 7`, `amount_settled: 493`, and the webhook took the referral from
+`QUOTED` to `PAID` on that genuine transaction.
+
+The provider's fee therefore comes out at **settlement** and does not reduce
+`charged_amount`. Reading `amount` is correct. The trap avoided is
+`amount_settled`: it is what actually lands in the account, so it reads like
+the honest figure to check — and checking it would have **rejected that ₦500
+payment as ₦7 short**, refusing an honest payer for paying exactly what they
+were asked.
+
+Not exercised by that transaction: card payments, and anything crossing
+currencies, where `charged_amount` may genuinely diverge. The log line in
+`verifyTransaction` stays for that reason.
+
+A payment can always be found again from our own `tx_ref` via
+`/v3/transactions/verify_by_reference`, which is why the reference is issued
+and stored before checkout opens — the test payment above was reconciled that
+way after the checkout page hung without showing a transaction id.
 
 Behind an HTTPS proxy, run it with `NODE_USE_ENV_PROXY=1` (Node ≥ 22.21).
 Node's built-in `fetch` ignores `HTTPS_PROXY` otherwise and fails with

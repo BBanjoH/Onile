@@ -131,19 +131,28 @@ export type VerifiedTransaction = {
 /**
  * Ask Flutterwave what actually happened. This is the statement that counts.
  *
- * CONFIRM AGAINST A LIVE TEST TRANSACTION BEFORE TRUSTING THIS IN PRODUCTION.
+ * On which amount field to read — settled against a real transaction.
  *
- * The verify response carries both `amount` and `charged_amount`, and they
- * are not the same thing: `amount` is what the customer was asked for, while
- * `charged_amount` can differ once the provider's fee, or a currency
- * conversion, is involved. We read `amount`, because the question being asked
- * is "did this person pay the fee we quoted them", not "what did the
- * settlement work out to".
+ * The verify response carries `amount`, `charged_amount`, `app_fee` and
+ * `amount_settled`. A live NGN bank transfer of 500 on 30 December 2026
+ * returned:
  *
- * That is the right field for this purpose, but the exact semantics are worth
- * seeing with a real test-mode transaction rather than taken on trust — read
- * the wrong one and you either reject honest payers or accept short ones.
- * Neither failure is visible until it happens to somebody.
+ *     amount: 500, charged_amount: 500, app_fee: 7, amount_settled: 493
+ *
+ * So the provider's fee comes out at settlement; it does not reduce
+ * `charged_amount`. We read `amount`, which is what the customer was asked
+ * for and therefore the right answer to "did this person pay the fee we
+ * quoted them".
+ *
+ * The trap this avoids is `amount_settled`. It is the figure that lands in
+ * the merchant account, so it reads like the honest one to check — and
+ * checking it would have rejected that 500 payment as short by 7. An honest
+ * payer refused, for paying exactly what they were asked.
+ *
+ * What that transaction did NOT exercise: a card payment, or anything
+ * crossing currencies, where `charged_amount` may genuinely diverge. The log
+ * line below stays for that reason — the first time the two differ is worth
+ * looking at.
  */
 export async function verifyTransaction(transactionId: string | number): Promise<VerifiedTransaction> {
   const body = await flwRequest<{
